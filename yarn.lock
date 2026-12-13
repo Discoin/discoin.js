@@ -188,7 +188,7 @@ __metadata:
     nock: 13.3.0
     nyc: 15.1.0
     prettier: 2.6.2
-    rimraf: 3.0.2
+    rimraf: 6.1.5
     semantic-release: 19.0.5
     source-map-support: 0.5.21
     ts-node: 10.9.1
@@ -251,6 +251,13 @@ __metadata:
   version: 1.2.1
   resolution: "@humanwhocodes/object-schema@npm:1.2.1"
   checksum: a824a1ec31591231e4bad5787641f59e9633827d0a2eaae131a288d33c9ef0290bd16fda8da6f7c0fcb014147865d12118df10db57f27f41e20da92369fcb3f1
+  languageName: node
+  linkType: hard
+
+"@isaacs/nonrecursive-glob-match@npm:^1.1.0":
+  version: 1.1.0
+  resolution: "@isaacs/nonrecursive-glob-match@npm:1.1.0"
+  checksum: 6985982c2d84de5af54369b77f973a1829e5e2313749b4438445f5b23bd054d2e84763a32eccc41fd71a1b28327d489df9f5c49d0a35cce853494913d993ae18
   languageName: node
   linkType: hard
 
@@ -1651,6 +1658,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"balanced-match@npm:^4.0.2":
+  version: 4.0.4
+  resolution: "balanced-match@npm:4.0.4"
+  checksum: fb07bb66a0959c2843fc055838047e2a95ccebb837c519614afb067ebfdf2fa967ca8d712c35ced07f2cd26fc6f07964230b094891315ad74f11eba3d53178a0
+  languageName: node
+  linkType: hard
+
 "base64-js@npm:^1.3.1":
   version: 1.5.1
   resolution: "base64-js@npm:1.5.1"
@@ -1759,6 +1773,15 @@ __metadata:
   dependencies:
     balanced-match: ^1.0.0
   checksum: a61e7cd2e8a8505e9f0036b3b6108ba5e926b4b55089eeb5550cd04a471fe216c96d4fe7e4c7f995c728c554ae20ddfc4244cad10aef255e72b62930afd233d1
+  languageName: node
+  linkType: hard
+
+"brace-expansion@npm:^5.0.12":
+  version: 5.1.4
+  resolution: "brace-expansion@npm:5.1.4"
+  dependencies:
+    balanced-match: ^4.0.2
+  checksum: 2fb27579a14ba195cdfb74dd7f55382b83845185a4a5e06ad79eeeac66f48b5f2b28ffdfd1bff6467b23be9598e9af833f02d5fbd5cf9cd6e45d581d37df5b14
   languageName: node
   linkType: hard
 
@@ -4140,6 +4163,16 @@ fsevents@~2.1.2:
   languageName: node
   linkType: hard
 
+"glob@npm:^15.0.3":
+  version: 15.0.3
+  resolution: "glob@npm:15.0.3"
+  dependencies:
+    minimatch: ^11.0.12
+    path-scurry: ^4.1.0
+  checksum: 9d53a2080c092ebc3e5a6b44bfe08e84d41fb4bdafa8cea42ff93a5e5f0cf1fac0408b294cf7fe03e0822b3cf910a078ca63b504a1ffdcae3232ba8f9df35b04
+  languageName: node
+  linkType: hard
+
 "glob@npm:^7.1.1, glob@npm:^7.1.3, glob@npm:^7.1.4, glob@npm:^7.1.6":
   version: 7.1.6
   resolution: "glob@npm:7.1.6"
@@ -6297,6 +6330,16 @@ fsevents@~2.1.2:
   languageName: node
   linkType: hard
 
+"minimatch@npm:^11.0.12":
+  version: 11.0.13
+  resolution: "minimatch@npm:11.0.13"
+  dependencies:
+    "@isaacs/nonrecursive-glob-match": ^1.1.0
+    brace-expansion: ^5.0.12
+  checksum: 254ce06890b6aa00aeeaefae088bfc257ef3b7ad61070c7f07344fdfce3297fa57ca8514b7469996cf393664a4bb0ef4215c2795ef634ebe6a7a9f82b2453eb3
+  languageName: node
+  linkType: hard
+
 "minimatch@npm:^3.0.4":
   version: 3.0.4
   resolution: "minimatch@npm:3.0.4"
@@ -7331,6 +7374,13 @@ fsevents@~2.1.2:
   languageName: node
   linkType: hard
 
+"package-json-from-dist@npm:^1.0.1":
+  version: 1.0.1
+  resolution: "package-json-from-dist@npm:1.0.1"
+  checksum: 58ee9538f2f762988433da00e26acc788036914d57c71c246bf0be1b60cdbd77dd60b6a3e1a30465f0b248aeb80079e0b34cb6050b1dfa18c06953bb1cbc7602
+  languageName: node
+  linkType: hard
+
 "package-json@npm:^6.3.0":
   version: 6.5.0
   resolution: "package-json@npm:6.5.0"
@@ -7479,6 +7529,13 @@ fsevents@~2.1.2:
   version: 1.0.7
   resolution: "path-parse@npm:1.0.7"
   checksum: 49abf3d81115642938a8700ec580da6e830dde670be21893c62f4e10bd7dd4c3742ddc603fe24f898cba7eb0c6bc1777f8d9ac14185d34540c6d4d80cd9cae8a
+  languageName: node
+  linkType: hard
+
+"path-scurry@npm:^4.1.0":
+  version: 4.1.1
+  resolution: "path-scurry@npm:4.1.1"
+  checksum: 6953502a897359afe104ca964e6f3b73f91ae7e7065baadf61bca45c0a441801c8aa6b9a3152b23fbb0bcb9195ea9f14a61428df93d587ce1b13deb58a63d87e
   languageName: node
   linkType: hard
 
@@ -8267,7 +8324,7 @@ resolve@~1.19.0:
   languageName: node
   linkType: hard
 
-"rimraf@npm:*, rimraf@npm:3.0.2, rimraf@npm:^3.0.0, rimraf@npm:^3.0.2":
+"rimraf@npm:*, rimraf@npm:^3.0.0, rimraf@npm:^3.0.2":
   version: 3.0.2
   resolution: "rimraf@npm:3.0.2"
   dependencies:
@@ -8275,6 +8332,18 @@ resolve@~1.19.0:
   bin:
     rimraf: bin.js
   checksum: 87f4164e396f0171b0a3386cc1877a817f572148ee13a7e113b238e48e8a9f2f31d009a92ec38a591ff1567d9662c6b67fd8818a2dbbaed74bc26a87a2a4a9a0
+  languageName: node
+  linkType: hard
+
+"rimraf@npm:6.1.5":
+  version: 6.1.5
+  resolution: "rimraf@npm:6.1.5"
+  dependencies:
+    glob: ^15.0.3
+    package-json-from-dist: ^1.0.1
+  bin:
+    rimraf: dist/esm/bin.mjs
+  checksum: 4aba6663fe5691d4f228f76f35ca5cf1761007c633d3f01b42b6954db59b0fd5a47415f320831426ea2165e0f55c7a2122e9c1ee3b2bce8277a6e9da095aaa85
   languageName: node
   linkType: hard
 

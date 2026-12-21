@@ -1,0 +1,96 @@
+name: Publish dev to npm
+
+on:
+  push:
+    branches: [dev]
+
+concurrency:
+  group: publish-dev
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: version
+        name: Set release candidate version
+        run: |
+          base=$(node -p "require('./package.json').version")
+          test -n "$base"
+
+          if git rev-parse -q --verify "refs/tags/v${base}" >/dev/null; then
+            echo "::error::v${base} is already released. Bump the version in package.json and src/version.ts."
+            exit 1
+          fi
+
+          # npm needs a semver prerelease, e.g. 1.1.0-rc.1, where PyPI takes 1.1.0rc1
+          count=$(git tag -l "v${base}-rc.*" | wc -l)
+          version="${base}-rc.$((count + 1))"
+          npm version "$version" --no-git-tag-version
+          sed -i "s/^export const version: string = '.*';$/export const version: string = '${version}';/" src/version.ts
+          grep -q "^export const version: string = '${version}';$" src/version.ts
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Check and pack
+        run: |
+          npm ci
+          # Type-check, test with 100% coverage, and build
+          npm run check
+          npm pack
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: discoin-js-discoin.js-${{ steps.version.outputs.version }}.tgz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      # npm trusted publishing, which also adds provenance
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+
+      # Under the `next` tag, so `npm install @discoin-js/discoin.js` keeps getting the latest release
+      - name: Publish
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: npm publish "./discoin-js-discoin.js-${VERSION}.tgz" --tag next
+
+  release:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "v${VERSION}" \
+            --generate-notes \
+            --prerelease

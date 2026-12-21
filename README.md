@@ -1,130 +1,179 @@
-# [@discoin/scambio](https://scambio.discoin.zws.im/)
+# [discoin.js](https://github.com/Discoin/discoin.js)
 
-[![npm version](https://img.shields.io/npm/v/@discoin/scambio)](https://www.npmjs.com/package/@discoin/scambio)
-[![codecov](https://codecov.io/gh/Discoin/scambio/branch/merge/graph/badge.svg)](https://codecov.io/gh/Discoin/scambio)
-[![MIT license](https://img.shields.io/badge/license-MIT-green)](https://github.com/Discoin/scambio/blob/merge/license)
-[![Build Status](https://github.com/Discoin/scambio/workflows/CI/badge.svg)](https://github.com/Discoin/scambio/actions)
-[![XO code style](https://img.shields.io/badge/code_style-XO-5ed9c7.svg)](https://github.com/xojs/xo)
-[![DeepScan grade](https://deepscan.io/api/teams/6595/projects/8606/branches/106731/badge/grade.svg)](https://deepscan.io/dashboard#view=project&tid=6595&pid=8606&bid=106731)
+[![npm version](https://img.shields.io/npm/v/@discoin-js/discoin.js)](https://www.npmjs.com/package/@discoin-js/discoin.js)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
+[![CI](https://github.com/Discoin/discoin.js/actions/workflows/ci.yml/badge.svg)](https://github.com/Discoin/discoin.js/actions/workflows/ci.yml)
 
-The official JS/TS library for [Discoin](https://github.com/Discoin).
-Features browser and first-class TypeScript support.
+The official JS/TS library for [Discoin](https://discoin.dev/api/docs), made for discord.js bots and ported from [discoin.py](https://github.com/Discoin/discoin.py).
+It works like discord.js: managers, `Collection` results, typed events, and a discord.js `User` or `GuildMember` wherever a user is needed. It does not depend on discord.js.
+
+Versions before 3.0.0 were [`@discoin/scambio`](https://www.npmjs.com/package/@discoin/scambio), a client for an older Discoin API. 3.0.0 is a rewrite.
 
 ## Usage
 
 ### Install
 
 ```sh
-yarn add @discoin/scambio
+npm i @discoin-js/discoin.js
 
-# Or for npm
+# Or for yarn
 
-npm i @discoin/scambio
+yarn add @discoin-js/discoin.js
 
 # Or for pnpm
 
-pnpm i @discoin/scambio
+pnpm add @discoin-js/discoin.js
 ```
 
-If you want to do more complex queries you may want to use the [@nestjsx/crud-request](https://github.com/nestjsx/crud/wiki/Requests#frontend-usage) package, which is specifically designed for the Discoin API.
-Most users won't need it but it is listed as a peer dependency.
-You can safely ignore any warnings about it if you aren't using it.
+discoin.js needs Node.js 22.12 or newer.
+Get your API token from the bot owner page on Discoin. Tokens made for the old Discoin API no longer work.
 
 ### Examples
 
 Below are several examples of how you can use the library.
-You do everything through a client instance or its static members.
+You do everything through a client and its managers: `transactions`, `currencies` and `events`.
+Two complete example bots are in [`examples/`](examples), and every option, method and field is in the [API reference](API_REFERENCE.md).
 
 #### Creating a new client
 
 ##### ECMAScript modules
 
 ```ts
-import Discoin from '@discoin/scambio';
+import { DiscoinClient } from '@discoin-js/discoin.js';
 
-const client = new Discoin('token', ['currencyCode']);
+const discoin = new DiscoinClient({ token: 'token', currency: 'ABC' });
 ```
 
 ##### CommonJS
 
 ```js
-const Discoin = require('@discoin/scambio').default;
+const { DiscoinClient } = require('@discoin-js/discoin.js');
 
-const client = new Discoin('token', ['currencyCode']);
+const discoin = new DiscoinClient({ token: 'token', currency: 'ABC' });
+```
+
+`currency` is your 3 letter currency code. If your bot runs several currencies, leave it out and pass `from` when you create a transaction.
+
+Requests that fail with a 5\*\*, a 429, a timeout or a network error are retried, waiting from 1 up to 128 seconds between tries. Change the number of retries (default 8) and the timeout of each try (default 15 seconds) with `rest`:
+
+```ts
+const discoin = new DiscoinClient({ token: 'token', currency: 'ABC', rest: { retries: 3, timeout: 30_000 } });
 ```
 
 #### Creating a transaction
 
-```js
-const newTransaction = client.transactions.create({
-	from: 'XYZ',
-	to: 'ABC',
+```ts
+const transaction = await discoin.transactions.create({
+	to: 'XYZ',
 	amount: 100,
-	// Discord user ID
-	user: '210024244766179329',
+	// A discord.js User or GuildMember, or a Discord user ID
+	user: interaction.user,
 });
+
+console.log(`Receipt: ${transaction.id}, payout: ${transaction.payout} ${transaction.currencyTo.abbreviation}`);
 ```
 
-#### Getting transactions
+Creating a transaction is only retried when the API could not be reached at all, so a transaction is never created twice.
+After any other error, the transaction may exist anyway: check before you try again.
 
-##### Get one transaction by ID
+Use `transactions.quote()` with the same options, without `user`, to get the payout without creating a transaction.
 
-```js
-await client.transactions.getOne('808179ef-aef4-4bbb-ab37-db310235fb0c');
-```
+#### Getting transactions and currencies
 
-##### Get many transactions with built-in queries
-
-This uses common queries, which are generated specifically for your client and don't need any extra dependencies.
-
-```js
-await client.transactions.getMany(client.commonQueries.UNHANDLED_TRANSACTIONS);
-```
-
-##### Get many transactions with query builder
-
-This uses the `@nestjsx/crud-request` query builder.
-You should use this when you are performing very complex queries or are dynamically creating queries.
+Lists are a `Collection` keyed by ID, the same class discord.js uses.
 
 ```ts
-import {RequestQueryBuilder, CondOperator} from '@nestjsx/crud-request';
+// Transactions sent to your currency that you have not processed yet, oldest first
+const pending = await discoin.transactions.fetchPending();
 
-const query = RequestQueryBuilder.create()
-	// Only get transactions where the `amount` field > 10
-	.setFilter({
-		field: 'amount',
-		operator: CondOperator.GREATER_THAN,
-		value: 10,
-	})
-	.query();
-
-await client.transactions.getMany(query);
+// Every currency of Discoin
+const currencies = await discoin.currencies.fetch();
+const active = currencies.filter((currency) => currency.active);
 ```
 
 #### Processing transactions
 
-You can mark a transaction as handled after you have paid the user.
-This helps to keep transactions atomic and can make retrying failed transactions very simple.
+Mark a pending transaction as completed after you have paid the user.
+A 400 means it is no longer pending, for example because it was cancelled.
 
 ```ts
-const unhandledTransactions = await client.transactions.getMany(client.commonQueries.UNHANDLED_TRANSACTIONS);
+for (const transaction of pending.values()) {
+	await transaction.markCompleted();
 
-unhandledTransactions.forEach(async transaction => {
-	console.log(`${transaction.user} received ${transaction.payout} ${transaction.to.id}`);
+	// Then add transaction.payout to the balance of transaction.userId
+}
+```
 
-	// After you're done with the transaction, mark it as completed
-	await transaction.update({handled: true});
+Refunded, cancelled and reversed transactions are listed by `transactions.fetchUndone()` until you mark them handled.
+It is the only place where the sending bot learns of them.
+
+```ts
+for (const transaction of (await discoin.transactions.fetchUndone()).values()) {
+	// Undo what your bot did for the transaction, then
+	await transaction.markHandled();
+}
+```
+
+#### Using the event feed
+
+Instead of fetching pending transactions, your bot can get each transaction as an event.
+The listener returns an `EventStatus`, which tells the feed what to do with the event.
+
+```ts
+import { DiscoinEvents, EventStatus } from '@discoin-js/discoin.js';
+
+discoin.on(DiscoinEvents.TransactionCreated, async (event) => {
+	// Add event.transaction.payout to the balance of event.transaction.userId
+	return EventStatus.Completed; // Marks the transaction completed and the event handled
 });
+
+discoin.on(DiscoinEvents.EventError, (error, event) => {
+	console.error(`Discoin failed on ${event}:`, error);
+});
+
+discoin.start();
+```
+
+- `EventStatus.Completed` and `EventStatus.Refunded` mark the transaction, `EventStatus.Handled` marks nothing, and `EventStatus.Unhandled` makes the API send the event again later.
+- An event name can have one listener. Events with no listener of their own go to `DiscoinEvents.Event`.
+- Unlike a plain `EventEmitter`, the feed waits for an async listener before it moves on.
+- An event can arrive more than once. When `event.attempt` is above 1, check that you have not paid for `event.transaction.id` already.
+- A listener that throws does not stop the feed: the error goes to `DiscoinEvents.EventError`, and the event is sent again later. A webhook URL on your bot stops the feed, and so does a request that fails after its retries. Check `discoin.events.running` and `discoin.events.error`.
+- `discoin.destroy()` stops the feed.
+
+How the API leases, retries and expires events, and everything else the client does, is described in the [API reference](API_REFERENCE.md).
+
+#### Handling errors
+
+`BadRequest` (a 4\*\*, with `RateLimited` for a 429) and `InternalServerError` (a 5\*\*) carry the API's `status`, `apiMessage` and `field`.
+`WebTimeoutError` and `NetworkError` are thrown when a request got no response.
+All of them extend `DiscoinError`.
+
+```ts
+import { BadRequest } from '@discoin-js/discoin.js';
+
+try {
+	await transaction.markCompleted();
+} catch (error) {
+	if (!(error instanceof BadRequest && error.status === 400)) throw error;
+}
 ```
 
 ## Contributing
 
 Pull requests and issues are always welcome!
-Please, read our [Code of Conduct](CODE_OF_CONDUCT.md) and our [contributing guide](CONTRIBUTING.md) if you are interested in helping to improve the library..
+Please read our [Code of Conduct](CODE-OF-CONDUCT.md) if you are interested in helping to improve the library.
+
+```sh
+nvm use         # Node.js 26
+npm install
+npm run check   # Type-check, test with 100% coverage, and build
+```
+
+Pull requests are checked on Node.js 22, 24 and 26.
+The version is in both `package.json` and `src/version.ts`.
+A push to `master` publishes that version to npm, and a push to `dev` publishes a release candidate under the `next` tag.
 
 ## Licence
 
-Copyright 2019-2020 [Jonah Snider](https://jonah.pw).
-Distributed under the [MIT licence](LICENCE.md).
-
-If you would like the licence to be something other than MIT for you or your organization please get in touch.
+Ported from [discoin.py](https://github.com/Discoin/discoin.py) by [Theelx](https://github.com/Theelx/) and [DeveloperAnonymous](https://github.com/DeveloperAnonymous). Distributed under the [MIT licence](LICENSE).

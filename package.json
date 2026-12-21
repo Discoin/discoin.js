@@ -1,99 +1,61 @@
 {
-	"name": "@discoin/scambio",
-	"version": "0.0.0-development",
-	"keywords": [
-		"discoin",
-		"discord",
-		"discord-bot"
-	],
-	"homepage": "https://scambio.discoin.zws.im/",
-	"bugs": {
-		"url": "https://github.com/Discoin/scambio/issues"
-	},
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/Discoin/scambio.git"
-	},
-	"license": "MIT",
-	"author": {
-		"name": "The Discoin Association"
-	},
-	"contributors": [
-		{
-			"name": "Jonah Snider",
-			"email": "jonah@jonah.pw",
-			"url": "https://jonahsnider.com"
-		}
-	],
-	"main": "./tsc_output/src/index",
-	"scripts": {
-		"prebuild": "rimraf tsc_output",
-		"build": "tsc",
-		"predocs": "rimraf docs_out",
-		"docs": "typedoc --out docs_out --entryPoints ./src/index.ts",
-		"lint": "xo",
-		"style": "prettier --check .",
-		"pretest": "rimraf coverage .nyc_output",
-		"test": "nyc ava"
-	},
-	"prettier": "@jonahsnider/prettier-config",
-	"ava": {
-		"extensions": [
-			"ts"
-		],
-		"files": [
-			"!tsc_output",
-			"!docs_out",
-			"!coverage",
-			"!.nyc_output"
-		],
-		"require": [
-			"ts-node/register",
-			"source-map-support/register"
-		]
-	},
-	"nyc": {
-		"all": true,
-		"extends": "@istanbuljs/nyc-config-typescript",
-		"include": [
-			"src/**/*.ts"
-		],
-		"reporter": [
-			"lcov",
-			"cobertura"
-		]
-	},
-	"dependencies": {
-		"ky": "^0.25.0",
-		"ky-universal": "^0.8.0"
-	},
-	"devDependencies": {
-		"@istanbuljs/nyc-config-typescript": "1.0.2",
-		"@jonahsnider/prettier-config": "1.1.1",
-		"@jonahsnider/xo-config": "5.1.0",
-		"@types/node": "14.18.36",
-		"ava": "3.15.0",
-		"eslint-plugin-prettier": "4.0.0",
-		"nock": "13.3.0",
-		"nyc": "15.1.0",
-		"prettier": "2.6.2",
-		"rimraf": "3.0.2",
-		"semantic-release": "19.0.5",
-		"source-map-support": "0.5.21",
-		"ts-node": "10.9.1",
-		"type-fest": "2.19.0",
-		"typedoc": "0.23.25",
-		"typescript": "4.7.3",
-		"xo": "0.49.0"
-	},
-	"peerDependencies": {
-		"@nestjsx/crud-request": "^4.3.3"
-	},
-	"engines": {
-		"node": ">=10"
-	},
-	"publishConfig": {
-		"access": "public"
-	},
-	"packageManager": "yarn@3.4.1"
+  "name": "discoin.js",
+  "version": "3.0.0",
+  "description": "Discoin API client for discord.js bots, written in TypeScript",
+  "keywords": [
+    "discoin",
+    "discord",
+    "discord.js",
+    "economy",
+    "currency",
+    "bot"
+  ],
+  "license": "MIT",
+  "author": "Discoin",
+  "contributors": [
+    "Dr_Ari_Gami",
+    "DeveloperAnonymous",
+    "Theelx"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Discoin/discoin.js.git"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run typecheck && npm run test:coverage && npm run build",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@discordjs/collection": "^1.5.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "discord.js": "^14.28.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
 }

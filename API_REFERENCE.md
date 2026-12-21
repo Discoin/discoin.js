@@ -154,7 +154,10 @@ A bot never sets `Cancelled` or `Reversed`. `Cancelled` is set on pending transa
 
 ### EventType
 
-The event names the API sends today: `Created` (`'transaction.created'`), `Cancelled` (`'transaction.cancelled'`) and `Reversed` (`'transaction.reversed'`). `event.event` is a plain string, so a name the API adds later passes through unchanged.
+The event names the API sends today. `event.event` is a plain string, so a name the API adds later passes through unchanged.
+
+- To the bot that receives the transaction: `Created` (`'transaction.created'`), `Cancelled` (`'transaction.cancelled'`) and `Reversed` (`'transaction.reversed'`).
+- To the bot that sent it, when it is settled or undone: `SentCompleted` (`'transaction.sent.completed'`), `SentCancelled` (`'transaction.sent.cancelled'`), `SentRefunded` (`'transaction.sent.refunded'`) and `SentReversed` (`'transaction.sent.reversed'`).
 
 ### TriggerKind
 
@@ -173,6 +176,10 @@ The events the client emits:
 | `TransactionCreated` | `'transaction.created'` | `(event)` | A transaction was sent to your currency, also by the Test button. |
 | `TransactionCancelled` | `'transaction.cancelled'` | `(event)` | A `Pending` transaction to your currency was cancelled. |
 | `TransactionReversed` | `'transaction.reversed'` | `(event)` | A `Completed` transaction to your currency was reversed. |
+| `TransactionSentCompleted` | `'transaction.sent.completed'` | `(event)` | The receiving bot paid the user of a transaction from your currency and marked it `Completed`. |
+| `TransactionSentCancelled` | `'transaction.sent.cancelled'` | `(event)` | A `Pending` transaction from your currency was cancelled. Give the amount back to the user. |
+| `TransactionSentRefunded` | `'transaction.sent.refunded'` | `(event)` | The receiving bot refunded a transaction from your currency. Give the amount back to the user. |
+| `TransactionSentReversed` | `'transaction.sent.reversed'` | `(event)` | A `Completed` transaction from your currency was reversed. Give the amount back to the user. |
 | | `` `transaction.${string}` `` | `(event)` | An event the API adds later, under its API name, e.g. `'transaction.refunded'`. |
 | `Event` | `'event'` | `(event)` | An event that has no listener under its own name. |
 | `EventError` | `'eventError'` | `(error, event)` | An error of the feed that did not stop it. `event` is `null` if the event could not be parsed. See [Errors that do not stop the feed](#errors-that-do-not-stop-the-feed). |
@@ -224,7 +231,7 @@ discoin.start();
 
 ### Listeners
 
-- The listener of an event is the one under its name in the API: `transaction.created`, `transaction.cancelled` or `transaction.reversed`. An event the API adds later is emitted under its name too, e.g. `discoin.on('transaction.refunded', ...)`.
+- The listener of an event is the one under its name in the API, e.g. `transaction.created` or `transaction.sent.completed`. See [`EventType`](#eventtype) for every name. An event the API adds later is emitted under its name too, e.g. `discoin.on('transaction.refunded', ...)`.
 - `DiscoinEvents.Event` gets the events that have no listener under their own name. Its return value is used the same way. An event named `event`, `eventError`, `warn`, `error`, `newListener` or `removeListener` has no listener under its own name and reaches it.
 - An event that has neither is reported handled. A bot that only listens for `transaction.created` does not see its cancelled or reversed events again.
 - **One listener decides what becomes of an event, so a name can have one listener.** With more than one, none of them is called, `eventError` gets a `TypeError` and the event is reported unhandled. `once` works.
@@ -241,6 +248,7 @@ discoin.start();
 | `EventStatus.Unhandled` | reports the event unhandled, and the API sends it again after a wait |
 
 - Any other return value is an error, `undefined` included, so a listener without a `return` has its events reported unhandled. `eventError` gets a `TypeError`.
+- Only the receiving bot can mark a transaction. `EventStatus.Completed` or `EventStatus.Refunded` for a `transaction.sent.*` event is an error too: nothing is marked, `eventError` gets a `TypeError` and the event is reported unhandled.
 - The feed sends the mark itself and does not call `transactions.markCompleted()` or `markRefunded()`.
 - The feed sends the mark up to 3 times, 1 second apart, on a 5\*\*, a timeout or a network error. `rest.retries` does not apply to it.
 - A 400 on the mark means the transaction is no longer `Pending`, and a 404 that it does not exist, which includes the transaction of a test event that expired. For both, `eventError` gets the `BadRequest`, and the event is reported handled.
@@ -249,7 +257,9 @@ discoin.start();
 
 ### What the API sends
 
-- Only the bot that runs the currency a transaction goes to gets its events. The sending bot gets none.
+- The bot that runs the currency a transaction goes to gets `transaction.created`, `transaction.cancelled` and `transaction.reversed`.
+- The bot that runs the currency a transaction comes from gets `transaction.sent.completed` when the receiving bot marks it `Completed`, `transaction.sent.refunded` when it marks it `Refunded`, `transaction.sent.cancelled` when a `Pending` transaction is cancelled, and `transaction.sent.reversed` when a `Completed` one is reversed. `event.transaction.status` is the new status. Creating a transaction sends the sending bot no event.
+- A bot that runs both currencies of a transaction gets both events. Events caused by a block have `triggeredBy` on both sides.
 - `transaction.created` is also sent when the owner resends a transaction from the dashboard, with the same transaction ID and a new event ID.
 - `event.test` is `true` on the event the Test button of the bot owner page sends, and `false` on every other event. The test event is a `transaction.created` with the next event ID, claimed and reported like any other event. `markCompleted()` and `markRefunded()` on its transaction record the status and return the transaction, and no real transaction changes.
 
@@ -328,7 +338,7 @@ for (const transaction of undone.values()) {
 }
 ```
 
-Events are kept for 24 hours and gaps are silent, so the API keeps this list for the reversals a bot missed. A sending bot gets no events at all, so this list is the only place where it sees that a transaction it sent was refunded, cancelled or reversed.
+Events are kept for 24 hours and gaps are silent, so the API keeps this list for the undone transactions a bot missed. The sending bot gets a `transaction.sent.*` event for each of them too, but an event does not take a transaction off this list: call `markHandled()` after giving the user their amount back, from the listener or from this list.
 
 | Status | Your bot runs the currency the transaction goes to | Your bot runs the currency the transaction comes from |
 | --- | --- | --- |
@@ -338,7 +348,7 @@ Events are kept for 24 hours and gaps are silent, so the API keeps this list for
 
 - A transaction has no field for the side. `currencyFromId` and `currencyToId` show which of the two currencies is your bot's.
 - A bot that runs both currencies of a transaction gets it once, and one `markHandled()` clears it.
-- A transaction stays listed until your bot marks it handled. There is no time window and no cursor. An event that was delivered or reported does not clear it, so a cancelled or reversed transaction can reach a receiving bot twice, once as an event and once in this list.
+- A transaction stays listed until your bot marks it handled. There is no time window and no cursor. An event that was delivered or reported does not clear it, so an undone transaction can reach a bot twice, once as an event and once in this list.
 - `handledAt` of an undone transaction is when it was undone. The list is ordered by it, oldest first.
 - `limit` is from 1 to 100, and the API's default is 50. Any other value is a 400.
 - Marking is what moves the list on. A full list means more can be waiting once these are marked. A transaction that is not marked comes back first on every call.

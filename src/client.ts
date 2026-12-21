@@ -32,6 +32,14 @@ export interface DiscoinClientEvents {
 	'transaction.cancelled': [event: TransactionEvent];
 	/** A `Completed` transaction to your currency was reversed. */
 	'transaction.reversed': [event: TransactionEvent];
+	/** The receiving bot paid the user of a transaction from your currency and marked it `Completed`. */
+	'transaction.sent.completed': [event: TransactionEvent];
+	/** A `Pending` transaction from your currency was cancelled. Give the amount back to the user. */
+	'transaction.sent.cancelled': [event: TransactionEvent];
+	/** The receiving bot refunded a transaction from your currency. Give the amount back to the user. */
+	'transaction.sent.refunded': [event: TransactionEvent];
+	/** A `Completed` transaction from your currency was reversed. Give the amount back to the user. */
+	'transaction.sent.reversed': [event: TransactionEvent];
 	/** An event the API adds later, emitted under its API name. */
 	[event: `transaction.${string}`]: [event: TransactionEvent];
 	/** The events of the feed that have no listener under their own name. */
@@ -119,7 +127,9 @@ export class DiscoinClient extends EventEmitter<DiscoinClientEvents> implements 
 	 *
 	 * `EventStatus.Completed` makes the feed mark the transaction of the event `Completed` and report the event handled.
 	 * `EventStatus.Refunded` does the same with `Refunded`. The feed sends that mark itself, under the rules below, and
-	 * does not call `transactions.markCompleted()` or `transactions.markRefunded()`. `EventStatus.Handled` reports the
+	 * does not call `transactions.markCompleted()` or `transactions.markRefunded()`. Only the receiving bot can mark a
+	 * transaction, so a `transaction.sent.*` listener that returns either of them is an error, which goes to `eventError`.
+	 * `EventStatus.Handled` reports the
 	 * event handled and marks nothing. `EventStatus.Unhandled` reports it unhandled, and the API sends it again after a
 	 * wait. The feed does not check the transaction before it calls a listener. When `attempt` of the event is above 1,
 	 * an earlier try may already have run the listener and marked the transaction.

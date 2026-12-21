@@ -12,7 +12,16 @@ import {
 	MessageFlags,
 	SlashCommandBuilder,
 } from 'discord.js';
-import { BadRequest, DiscoinClient, DiscoinEvents, EventStatus, RateLimited, type Transaction, isRetryable } from '@discoin-js/discoin.js';
+import {
+	BadRequest,
+	DiscoinClient,
+	DiscoinEvents,
+	EventStatus,
+	RateLimited,
+	type Transaction,
+	type TransactionEvent,
+	isRetryable,
+} from '@discoin-js/discoin.js';
 
 const UNDONE_INTERVAL_MILLISECONDS = 5 * 60 * 1000; // Fetch the undone transactions every 5 minutes
 
@@ -27,8 +36,8 @@ const discoin = new DiscoinClient({
 // and report the event to the API
 
 /**
- * Emitted when a transaction is sent to your currency. Only the bot that runs the currency a transaction goes to gets
- * events, the sending bot gets none. What the listener returns tells the feed what to do with the event, see `EventStatus`.
+ * Emitted when a transaction is sent to your currency. The bot that sent it gets the `TransactionSent*` events further
+ * down instead. What the listener returns tells the feed what to do with the event, see `EventStatus`.
  *
  * `event.id` = The ID of the event (`number`)
  * `event.event` = The name of the event, here `'transaction.created'` (`string`)
@@ -120,6 +129,44 @@ discoin.on(DiscoinEvents.TransactionReversed, (event) => {
 });
 
 /**
+ * Emitted when a transaction your bot sent, from your currency, was paid by the receiving bot and marked `Completed`.
+ * Only the receiving bot can mark a transaction, so a `TransactionSent*` listener returns `EventStatus.Handled`.
+ *
+ * `event.transaction` = The transaction as it was when the event was written, with the status `Completed` (`FeedTransaction`)
+ */
+discoin.on(DiscoinEvents.TransactionSentCompleted, (event) => {
+	const { transaction } = event;
+
+	console.log(`Transaction ${transaction.id} of user ${transaction.userId} arrived`);
+
+	return EventStatus.Handled;
+});
+
+/**
+ * Emitted when a transaction your bot sent was undone: `TransactionSentRefunded` when the receiving bot refunded it,
+ * `TransactionSentCancelled` when it was cancelled while `Pending`, and `TransactionSentReversed` when it was reversed
+ * after it was `Completed`. Each time, the user gets back the amount your bot took from them.
+ *
+ * `event.triggeredBy` = Who blocked the user, or `null` when the event was not caused by a block (`EventTrigger | null`)
+ * `event.transaction` = The transaction as it was when the event was written, with the new status (`FeedTransaction`)
+ */
+async function giveTheAmountBack(event: TransactionEvent): Promise<EventStatus> {
+	const { transaction } = event;
+
+	// Check your own records first, so a transaction you already gave back, as an event or from the undone list,
+	// is not given back twice. Then add `transaction.amount` back to the balance of `transaction.userId`.
+	console.log(`Transaction ${transaction.id} of user ${transaction.userId} was ${transaction.status.toLowerCase()}`);
+
+	await transaction.markHandled(); // Takes it off the undone list, so `updateUndone()` below does not see it again
+
+	return EventStatus.Handled;
+}
+
+discoin.on(DiscoinEvents.TransactionSentRefunded, giveTheAmountBack);
+discoin.on(DiscoinEvents.TransactionSentCancelled, giveTheAmountBack);
+discoin.on(DiscoinEvents.TransactionSentReversed, giveTheAmountBack);
+
+/**
  * Emitted with an error of the event feed that did not stop it: a listener that threw or returned no `EventStatus`, a
  * mark that failed, a report the API refused, or an event that could not be parsed. Without this listener, the error is
  * emitted as `error`.
@@ -176,8 +223,8 @@ async function updateUndone(): Promise<void> {
 		// Grabs up to 50 refunded, cancelled and reversed transactions your bot has not marked handled, the rest come on a later run
 		const undoneTransactions = await discoin.transactions.fetchUndone();
 		for (const transaction of undoneTransactions.values()) {
-			// This list has the transactions your bot sent and those it received. It is the only place where
-			// a sending bot sees that a transaction it sent was refunded, cancelled or reversed.
+			// This list has the transactions your bot sent and those it received. A transaction your bot sent is here
+			// until it is marked handled, also when its `TransactionSent*` event was missed or deleted.
 			// A refund is only listed for the bot that sent the transaction, since the receiving bot is the one that refunded it.
 			// A cancel or reversal is listed for both bots, also when your bot already got it as an event,
 			// and it is listed after its event was deleted, 24 hours after it was written.

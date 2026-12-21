@@ -80,6 +80,10 @@ describe('constants', () => {
 			'transaction.created',
 			'transaction.cancelled',
 			'transaction.reversed',
+			'transaction.sent.completed',
+			'transaction.sent.cancelled',
+			'transaction.sent.refunded',
+			'transaction.sent.reversed',
 		]);
 		expect(Object.values(TriggerKind)).toEqual(['admins', 'owner']);
 		expect(Object.values(EventStatus)).toEqual(['completed', 'refunded', 'handled', 'unhandled']);
@@ -90,6 +94,10 @@ describe('constants', () => {
 			TransactionCreated: EventType.Created,
 			TransactionCancelled: EventType.Cancelled,
 			TransactionReversed: EventType.Reversed,
+			TransactionSentCompleted: EventType.SentCompleted,
+			TransactionSentCancelled: EventType.SentCancelled,
+			TransactionSentRefunded: EventType.SentRefunded,
+			TransactionSentReversed: EventType.SentReversed,
 			Event: 'event',
 			EventError: 'eventError',
 			Warn: 'warn',

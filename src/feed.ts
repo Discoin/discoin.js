@@ -24,6 +24,7 @@ const MARKED_STATUSES: ReadonlyMap<EventStatus, TransactionStatus> = new Map([
 	[EventStatus.Refunded, TransactionStatus.Refunded],
 ]);
 const EVENT_STATUSES: ReadonlySet<unknown> = new Set(Object.values(EventStatus));
+const SENT_EVENT_PREFIX = 'transaction.sent.';
 // Names that are not emitted for an event of the same name, since they mean something else on the client. Such an
 // event goes to the `event` listener
 const RESERVED_EVENT_NAMES: ReadonlySet<string> = new Set([
@@ -184,11 +185,19 @@ export class EventFeed {
 		}
 
 		const transactionStatus = MARKED_STATUSES.get(status as EventStatus);
-		if (transactionStatus !== undefined) {
-			await this.#mark(event, transactionStatus, signal);
+		if (transactionStatus === undefined) {
+			return status !== EventStatus.Unhandled;
 		}
 
-		return status !== EventStatus.Unhandled;
+		if (event.event.startsWith(SENT_EVENT_PREFIX)) {
+			throw new TypeError(
+				`The ${listenerName} listener returned ${describe(status)} for a ${event.event} event, but only the receiving bot can mark a transaction. Return EventStatus.Handled instead`,
+			);
+		}
+
+		await this.#mark(event, transactionStatus, signal);
+
+		return true;
 	}
 
 	// The listener of the event's own name, else the `event` listener, else none

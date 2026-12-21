@@ -292,6 +292,49 @@ describe('delivering', () => {
 		expect(reports(api)).toEqual(['1 handled', '2 unhandled']);
 	});
 
+	it('calls the listener of each event sent to the sending bot', async () => {
+		const { client, api } = setUp();
+		const calls: string[] = [];
+		api.on(
+			'POST',
+			CLAIM,
+			json({
+				events: [
+					eventData(1, { event: 'transaction.sent.completed' }),
+					eventData(2, { event: 'transaction.sent.cancelled' }),
+					eventData(3, { event: 'transaction.sent.refunded' }),
+					eventData(4, { event: 'transaction.sent.reversed' }),
+				],
+			}),
+		);
+		idle(api);
+
+		for (const name of [
+			DiscoinEvents.TransactionSentCompleted,
+			DiscoinEvents.TransactionSentCancelled,
+			DiscoinEvents.TransactionSentRefunded,
+			DiscoinEvents.TransactionSentReversed,
+		]) {
+			client.on(name, (event) => {
+				calls.push(`${event.event} ${event.id}`);
+
+				return EventStatus.Handled;
+			});
+		}
+
+		client.start();
+		await flush();
+
+		expect(calls).toEqual([
+			'transaction.sent.completed 1',
+			'transaction.sent.cancelled 2',
+			'transaction.sent.refunded 3',
+			'transaction.sent.reversed 4',
+		]);
+		expect(marks(api)).toEqual([]);
+		expect(reports(api)).toEqual(['1 handled', '2 handled', '3 handled', '4 handled']);
+	});
+
 	it('emits an event the API adds later under its API name', async () => {
 		const { client, api } = setUp();
 		const refunded = vi.fn(() => EventStatus.Handled);
@@ -487,6 +530,50 @@ describe('the status a listener returns', () => {
 		]);
 		expect(marks(api)).toEqual([]);
 		expect(reports(api)).toEqual(['1 unhandled', '2 handled']);
+	});
+});
+
+describe('the status a listener returns for a transaction.sent.* event', () => {
+	it.each([
+		[EventStatus.Completed, "'completed'", DiscoinEvents.TransactionSentCompleted],
+		[EventStatus.Refunded, "'refunded'", DiscoinEvents.TransactionSentCancelled],
+		[EventStatus.Completed, "'completed'", 'transaction.sent.expired'],
+	])('%s goes to eventError without a mark, and the event is reported unhandled', async (status, description, name) => {
+		const { client, api, eventErrors } = setUp();
+		api.on('POST', CLAIM, json({ events: [eventData(1, { event: name }), eventData(2)] }));
+		idle(api);
+		client.on(name, () => status);
+		client.on(DiscoinEvents.TransactionCreated, () => EventStatus.Completed);
+
+		client.start();
+		await flush();
+
+		expect(eventErrors).toEqual([
+			[
+				new TypeError(
+					`The ${name} listener returned ${description} for a ${name} event, but only the receiving bot can mark a transaction. Return EventStatus.Handled instead`,
+				),
+				1,
+			],
+		]);
+		expect(marks(api)).toEqual(['transaction-2 Completed']);
+		expect(reports(api)).toEqual(['1 unhandled', '2 handled']);
+	});
+
+	it('applies to the event listener too', async () => {
+		const { client, api, eventErrors } = setUp();
+		api.on('POST', CLAIM, json({ events: [eventData(1, { event: 'transaction.sent.reversed' })] }));
+		idle(api);
+		client.on(DiscoinEvents.Event, () => EventStatus.Refunded);
+
+		client.start();
+		await flush();
+
+		expect(eventErrors.map(([error]) => error.message)).toEqual([
+			"The event listener returned 'refunded' for a transaction.sent.reversed event, but only the receiving bot can mark a transaction. Return EventStatus.Handled instead",
+		]);
+		expect(marks(api)).toEqual([]);
+		expect(reports(api)).toEqual(['1 unhandled']);
 	});
 });
 

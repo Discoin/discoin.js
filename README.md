@@ -105,7 +105,7 @@ for (const transaction of pending.values()) {
 ```
 
 Refunded, cancelled and reversed transactions are listed by `transactions.fetchUndone()` until you mark them handled.
-It is the only place where the sending bot learns of them.
+The sending bot also gets an event for them, but events are kept for 24 hours, so this list is the one to work from.
 
 ```ts
 for (const transaction of (await discoin.transactions.fetchUndone()).values()) {
@@ -127,6 +127,12 @@ discoin.on(DiscoinEvents.TransactionCreated, async (event) => {
 	return EventStatus.Completed; // Marks the transaction completed and the event handled
 });
 
+discoin.on(DiscoinEvents.TransactionSentRefunded, async (event) => {
+	// Give event.transaction.amount back to event.transaction.userId
+	await event.transaction.markHandled(); // Takes it off transactions.fetchUndone()
+	return EventStatus.Handled;
+});
+
 discoin.on(DiscoinEvents.EventError, (error, event) => {
 	console.error(`Discoin failed on ${event}:`, error);
 });
@@ -135,6 +141,7 @@ discoin.start();
 ```
 
 - `EventStatus.Completed` and `EventStatus.Refunded` mark the transaction, `EventStatus.Handled` marks nothing, and `EventStatus.Unhandled` makes the API send the event again later.
+- The bot that sent a transaction gets `transaction.sent.completed`, `transaction.sent.cancelled`, `transaction.sent.refunded` or `transaction.sent.reversed` when it is settled or undone. Only the receiving bot can mark a transaction, so return `EventStatus.Handled` for these.
 - An event name can have one listener. Events with no listener of their own go to `DiscoinEvents.Event`.
 - Unlike a plain `EventEmitter`, the feed waits for an async listener before it moves on.
 - An event can arrive more than once. When `event.attempt` is above 1, check that you have not paid for `event.transaction.id` already.

@@ -22,12 +22,20 @@ export type TransactionStatus = (typeof TransactionStatus)[keyof typeof Transact
  * The event names the API sends today. {@link TransactionEvent.event} is always a plain string, so a name that is not
  * listed here passes through unchanged.
  *
+ * `Created`, `Cancelled` and `Reversed` go to the bot that receives the transaction. The `Sent*` names go to the bot that
+ * sent it, the one that runs its `from` currency, when the transaction is settled or undone. `transaction.status` holds
+ * the new status. A bot that runs both currencies gets both events.
+ *
  * The event feed emits each event on the client under its API name, see {@link DiscoinEvents}.
  */
 export const EventType = {
 	Created: 'transaction.created',
 	Cancelled: 'transaction.cancelled',
 	Reversed: 'transaction.reversed',
+	SentCompleted: 'transaction.sent.completed',
+	SentCancelled: 'transaction.sent.cancelled',
+	SentRefunded: 'transaction.sent.refunded',
+	SentReversed: 'transaction.sent.reversed',
 } as const;
 
 /**
@@ -43,6 +51,8 @@ export type EventType = (typeof EventType)[keyof typeof EventType];
  *
  *   The feed sends the mark itself, under the retry rules {@link DiscoinClient.start} describes, and does not call
  *   `transactions.markCompleted()` or `transactions.markRefunded()`.
+ *
+ *   Only the receiving bot can mark a transaction, so neither is allowed for a `transaction.sent.*` event.
  * - `Handled`: the feed reports the event handled and marks nothing.
  * - `Unhandled`: the feed reports the event unhandled, and the API sends it again after a wait.
  */
@@ -90,6 +100,10 @@ export const DiscoinEvents = {
 	TransactionCreated: 'transaction.created',
 	TransactionCancelled: 'transaction.cancelled',
 	TransactionReversed: 'transaction.reversed',
+	TransactionSentCompleted: 'transaction.sent.completed',
+	TransactionSentCancelled: 'transaction.sent.cancelled',
+	TransactionSentRefunded: 'transaction.sent.refunded',
+	TransactionSentReversed: 'transaction.sent.reversed',
 	Event: 'event',
 	EventError: 'eventError',
 	Warn: 'warn',

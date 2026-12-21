@@ -12,7 +12,7 @@ import {
 	MessageFlags,
 	SlashCommandBuilder,
 } from 'discord.js';
-import { BadRequest, DiscoinClient, RateLimited, type Transaction, isRetryable } from 'discoin.js';
+import { BadRequest, DiscoinClient, RateLimited, type Transaction, isRetryable } from '@discoin-js/discoin.js';
 
 const PENDING_INTERVAL_MILLISECONDS = 5 * 60 * 1000; // Fetch the pending transactions every 5 minutes
 

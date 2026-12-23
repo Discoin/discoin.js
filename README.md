@@ -1,28 +1,28 @@
 # [discoin.js](https://github.com/Discoin/discoin.js)
 
-[![npm version](https://img.shields.io/npm/v/@discoin-js/discoin.js)](https://www.npmjs.com/package/@discoin-js/discoin.js)
+[![npm version](https://img.shields.io/npm/v/@discoin/discoin.js)](https://www.npmjs.com/package/@discoin/discoin.js)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 [![CI](https://github.com/Discoin/discoin.js/actions/workflows/ci.yml/badge.svg)](https://github.com/Discoin/discoin.js/actions/workflows/ci.yml)
 
 The official JS/TS library for [Discoin](https://discoin.dev/api/docs), made for discord.js bots and ported from [discoin.py](https://github.com/Discoin/discoin.py).
 It works like discord.js: managers, `Collection` results, typed events, and a discord.js `User` or `GuildMember` wherever a user is needed. It does not depend on discord.js.
 
-Versions before 3.0.0 were [`@discoin/scambio`](https://www.npmjs.com/package/@discoin/scambio), a client for an older Discoin API. 3.0.0 is a rewrite.
+Versions before 3.0.0 were [`@discoin/scambio`](https://www.npmjs.com/package/@discoin/scambio), a client for an older Discoin API. 3.0.0 is a rewrite, first published as `@discoin-js/discoin.js`, which is deprecated in favour of `@discoin/discoin.js`.
 
 ## Usage
 
 ### Install
 
 ```sh
-npm i @discoin-js/discoin.js
+npm i @discoin/discoin.js
 
 # Or for yarn
 
-yarn add @discoin-js/discoin.js
+yarn add @discoin/discoin.js
 
 # Or for pnpm
 
-pnpm add @discoin-js/discoin.js
+pnpm add @discoin/discoin.js
 ```
 
 discoin.js needs Node.js 22.12 or newer.
@@ -39,7 +39,7 @@ Two complete example bots are in [`examples/`](examples), and every option, meth
 ##### ECMAScript modules
 
 ```ts
-import { DiscoinClient } from '@discoin-js/discoin.js';
+import { DiscoinClient } from '@discoin/discoin.js';
 
 const discoin = new DiscoinClient({ token: 'token', currency: 'ABC' });
 ```
@@ -47,7 +47,7 @@ const discoin = new DiscoinClient({ token: 'token', currency: 'ABC' });
 ##### CommonJS
 
 ```js
-const { DiscoinClient } = require('@discoin-js/discoin.js');
+const { DiscoinClient } = require('@discoin/discoin.js');
 
 const discoin = new DiscoinClient({ token: 'token', currency: 'ABC' });
 ```
@@ -120,7 +120,7 @@ Instead of fetching pending transactions, your bot can get each transaction as a
 The listener returns an `EventStatus`, which tells the feed what to do with the event.
 
 ```ts
-import { DiscoinEvents, EventStatus } from '@discoin-js/discoin.js';
+import { DiscoinEvents, EventStatus } from '@discoin/discoin.js';
 
 discoin.on(DiscoinEvents.TransactionCreated, async (event) => {
 	// Add event.transaction.payout to the balance of event.transaction.userId
@@ -157,7 +157,7 @@ How the API leases, retries and expires events, and everything else the client d
 All of them extend `DiscoinError`.
 
 ```ts
-import { BadRequest } from '@discoin-js/discoin.js';
+import { BadRequest } from '@discoin/discoin.js';
 
 try {
 	await transaction.markCompleted();

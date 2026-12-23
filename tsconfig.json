@@ -23,7 +23,7 @@
     "forceConsistentCasingInFileNames": true,
 
     "paths": {
-      "@discoin-js/discoin.js": ["./src/index.ts"]
+      "@discoin/discoin.js": ["./src/index.ts"]
     },
     "noEmit": true
   },

@@ -52,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: package
-          path: discoin-js-discoin.js-${{ steps.version.outputs.version }}.tgz
+          path: discoin-discoin.js-${{ steps.version.outputs.version }}.tgz
 
   publish:
     needs: build
@@ -71,11 +71,11 @@ jobs:
           node-version: 26
           registry-url: https://registry.npmjs.org
 
-      # Under the `next` tag, so `npm install @discoin-js/discoin.js` keeps getting the latest release
+      # Under the `next` tag, so `npm install @discoin/discoin.js` keeps getting the latest release
       - name: Publish
         env:
           VERSION: ${{ needs.build.outputs.version }}
-        run: npm publish "./discoin-js-discoin.js-${VERSION}.tgz" --tag next
+        run: npm publish "./discoin-discoin.js-${VERSION}.tgz" --tag next
 
   release:
     needs: [build, publish]

@@ -1,6 +1,6 @@
 {
-  "name": "@discoin-js/discoin.js",
-  "version": "3.0.0",
+  "name": "@discoin/discoin.js",
+  "version": "3.0.1",
   "description": "Discoin API client for discord.js bots, written in TypeScript",
   "keywords": [
     "discoin",

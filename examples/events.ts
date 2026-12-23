@@ -21,7 +21,7 @@ import {
 	type Transaction,
 	type TransactionEvent,
 	isRetryable,
-} from '@discoin-js/discoin.js';
+} from '@discoin/discoin.js';
 
 const UNDONE_INTERVAL_MILLISECONDS = 5 * 60 * 1000; // Fetch the undone transactions every 5 minutes
 

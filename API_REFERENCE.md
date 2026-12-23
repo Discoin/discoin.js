@@ -14,12 +14,12 @@ The full reference of discoin.js. For a quick start, see the [README](README.md)
 - [Coming from discoin.py](#coming-from-discoinpy)
 - [Releasing](#releasing)
 
-The package is ESM and needs Node.js 22.12 or newer. CommonJS bots can `require('@discoin-js/discoin.js')` too, which Node.js supports from 22.12.
+The package is ESM and needs Node.js 22.12 or newer. CommonJS bots can `require('@discoin/discoin.js')` too, which Node.js supports from 22.12.
 
 ## The client
 
 ```ts
-import { DiscoinClient } from '@discoin-js/discoin.js';
+import { DiscoinClient } from '@discoin/discoin.js';
 
 const discoin = new DiscoinClient({ token: process.env.DISCOIN_TOKEN!, currency: 'ABC' });
 ```
@@ -217,7 +217,7 @@ Every request is retried on a 5\*\*, a 429, a timeout or a network error:
 The API keeps a feed of events for each bot. `start()` claims it in the background, hands each event to its listener on the client and tells the API what became of the event:
 
 ```ts
-import { DiscoinEvents, EventStatus } from '@discoin-js/discoin.js';
+import { DiscoinEvents, EventStatus } from '@discoin/discoin.js';
 
 discoin.on(DiscoinEvents.TransactionCreated, async (event) => {
 	// Add event.transaction.payout to the balance of event.transaction.userId
@@ -415,7 +415,7 @@ These differ on purpose:
 The version is in two places, `package.json` and `src/version.ts`, and a test checks that they match. GitHub Actions publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), so the package needs `.github/workflows/publish.yml` and `publish-dev.yml` set up as trusted publishers on npmjs.com, with the `npm` environment.
 
 - A push to `master` checks and publishes the version in `package.json`, then creates its GitHub release. It fails if that version already has a tag, so bump the version first.
-- A push to `dev` publishes a release candidate of that version under the `next` dist-tag, e.g. `3.1.0-rc.1`, then `3.1.0-rc.2`, and creates a GitHub pre-release. `npm install @discoin-js/discoin.js@next` installs it.
+- A push to `dev` publishes a release candidate of that version under the `next` dist-tag, e.g. `3.1.0-rc.1`, then `3.1.0-rc.2`, and creates a GitHub pre-release. `npm install @discoin/discoin.js@next` installs it.
 
 `.github/workflows/ci.yml` runs on every pull request: `npm run check` on Node.js 26, and the type-check and tests on Node.js 22 and 24.
 

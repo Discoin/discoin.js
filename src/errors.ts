@@ -1,123 +1,85 @@
-/**
- * The HTTP methods the Discoin API is called with.
- */
-export type RequestMethod = 'GET' | 'POST' | 'PUT' | 'PATCH';
+import type { Decimal } from 'decimal.js';
 
 /**
- * The base class of every error discoin.js throws for a failed request.
+ * Every error of this library extends this one, except bad arguments and cancelling.
  */
 export class DiscoinError extends Error {
-	constructor(message: string, options?: ErrorOptions) {
-		super(message, options);
-		this.name = new.target.name;
+	static {
+		DiscoinError.prototype.name = 'DiscoinError';
 	}
 }
 
-/**
- * What a {@link DiscoinAPIError} is built from.
- */
-export interface DiscoinAPIErrorData {
-	/** The status code from the API's error body, or the HTTP status if the response carried no Discoin error body. */
+export interface ApiErrorFields {
 	readonly status: number;
-	/** The message from the API's error body. `null` if the response carried no Discoin error body. */
-	readonly apiMessage: string | null;
-	/** The field the error is about. `null` if the API did not name one, or if the response carried no Discoin error body. */
+	readonly message: string;
 	readonly field: string | null;
-	/** The method of the request. */
-	readonly method: RequestMethod;
-	/** The URL of the request. */
-	readonly url: string;
+	readonly maxAmount: Decimal | null;
+	readonly retryAfter: number | null;
 }
 
 /**
- * The base class of the errors for an error response of the API. Catch {@link BadRequest} or {@link InternalServerError}
- * to tell a 4** from a 5**.
+ * The API answered with a status that is not 2xx. `message` is a sentence that is fit to show to a user.
  */
-export abstract class DiscoinAPIError extends DiscoinError {
-	/** The status code from the API's error body, or the HTTP status if the response carried no Discoin error body. */
-	readonly status: number;
-	/** The message from the API's error body. `null` if the response carried no Discoin error body. */
-	readonly apiMessage: string | null;
-	/** The field the error is about. `null` if the API did not name one, or if the response carried no Discoin error body. */
-	readonly field: string | null;
-	/** The method of the request. */
-	readonly method: RequestMethod;
-	/** The URL of the request. */
-	readonly url: string;
-
-	constructor(data: DiscoinAPIErrorData) {
-		super(describeError(data.status, data.apiMessage, data.field));
-		this.status = data.status;
-		this.apiMessage = data.apiMessage;
-		this.field = data.field;
-		this.method = data.method;
-		this.url = data.url;
+export class ApiError extends DiscoinError {
+	static {
+		ApiError.prototype.name = 'ApiError';
 	}
-}
 
-/**
- * Thrown when the API returns a status code of 5**.
- */
-export class InternalServerError extends DiscoinAPIError {}
-
-/**
- * Thrown when the API returns a status code of 4**.
- */
-export class BadRequest extends DiscoinAPIError {}
-
-/**
- * Thrown when the API returns a status code of 429. The API allows 1200 requests a minute per IP address, shared by every
- * bot on that address, and answers a 429 with a `Retry-After` header above that.
- */
-export class RateLimited extends BadRequest {
-	/** The seconds to wait before the next request, from the `Retry-After` header. `null` if the response carried no `Retry-After` header in whole seconds. */
+	/** HTTP status of the answer. */
+	readonly status: number;
+	/** The input at fault, like `amount` or `toCurrencyId`. */
+	readonly field: string | null;
+	/** The most the user can send right now. Only on a 400 for a daily cap. It can be 0. */
+	readonly maxAmount: Decimal | null;
+	/** Seconds to wait, from the `Retry-After` header. */
 	readonly retryAfter: number | null;
 
-	constructor(data: DiscoinAPIErrorData & { readonly retryAfter: number | null }) {
-		super(data);
-		this.retryAfter = data.retryAfter;
+	constructor({ status, message, field, maxAmount, retryAfter }: ApiErrorFields) {
+		super(message);
+		this.status = status;
+		this.field = field;
+		this.maxAmount = maxAmount;
+		this.retryAfter = retryAfter;
+	}
+
+	/** The message with the status, and the field if there is one. */
+	override toString(): string {
+		const field = this.field === null ? '' : `, field ${this.field}`;
+
+		return `${this.message} (status ${this.status}${field})`;
 	}
 }
 
 /**
- * Thrown when a request times out, either while connecting or while waiting for the response. `cause` is the error the
- * request failed with.
- */
-export class WebTimeoutError extends DiscoinError {
-	constructor(options?: ErrorOptions) {
-		super('Your request has timed out, most likely due to the discoin API being down.', options);
-	}
-}
-
-/**
- * Thrown when a request fails without a response, e.g. when the API cannot be reached or the connection drops. `cause` is
- * the error the request failed with.
+ * No answer: the connection failed, broke or timed out. `cause` is the original error.
  */
 export class NetworkError extends DiscoinError {
-	constructor(options?: ErrorOptions) {
-		super(`The request to the Discoin API failed: ${describeCause(options?.cause)}`, options);
+	static {
+		NetworkError.prototype.name = 'NetworkError';
 	}
 }
 
-function describeError(status: number, message: string | null, field: string | null): string {
-	let description = `The Discoin API returned the status code ${status}`;
-
-	if (message !== null) {
-		description += `: ${message}`;
+/**
+ * The API answered with a success that is not JSON, or that misses data.
+ */
+export class InvalidDataError extends DiscoinError {
+	static {
+		InvalidDataError.prototype.name = 'InvalidDataError';
 	}
-
-	if (field !== null) {
-		description += ` (field: ${field})`;
-	}
-
-	return description;
 }
 
-function describeCause(cause: unknown): string {
-	if (!(cause instanceof Error)) {
-		return String(cause);
+/**
+ * Only from `createTransaction`: the transaction may exist. Keep the coins of the user and don't send it again.
+ */
+export class OutcomeUnknownError extends DiscoinError {
+	static {
+		OutcomeUnknownError.prototype.name = 'OutcomeUnknownError';
 	}
 
-	// fetch rejects with a generic "fetch failed", and keeps the reason as its own cause
-	return cause.cause instanceof Error ? `${cause.message} (${cause.cause.message})` : cause.message;
+	/** The error this one stands for. */
+	declare readonly cause: ApiError | NetworkError | InvalidDataError;
+
+	constructor(cause: ApiError | NetworkError | InvalidDataError) {
+		super(`The transaction may have been created: ${cause}`, { cause });
+	}
 }

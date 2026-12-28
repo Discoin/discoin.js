@@ -1,79 +1,58 @@
-export const ABC_ID = '11111111-1111-4111-8111-111111111111';
-export const XYZ_ID = '22222222-2222-4222-8222-222222222222';
-export const TRANSACTION_ID = '33333333-3333-4333-8333-333333333333';
-export const USER_ID = '123456789012345678';
-export const BOT_ID = '44444444-4444-4444-8444-444444444444';
+export const TRANSACTION_ID = '019a7c3e-5b21-7a4f-9c3d-2e81f0a9b6d4';
+export const OAT_ID = '0198a1c2-7f3e-7b10-9a4d-3c5e8f1b2a60';
+export const TKT_ID = '0198a1c2-7f3e-7c22-8b5e-4d6f9a2c3b71';
+export const USER_ID = '412358906715234305';
 
-/**
- * A currency as `GET /currencies` sends it.
- */
-export function currencyData(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-	return {
-		id: ABC_ID,
-		abbreviation: 'ABC',
-		name: 'Alphabet Coins',
-		valueHistory: [0.5, '0.75', 1],
-		reserve: '1000000.5',
-		active: true,
-		change24h: -0.25,
-		...overrides,
-	};
-}
+export type Json = Readonly<Record<string, unknown>>;
 
-/**
- * A transaction as the transaction routes send it, from ABC to XYZ.
- */
-export function transactionData(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-	return {
-		...feedTransactionData(),
-		fromCurrency: { abbreviation: 'ABC', name: 'Alphabet Coins', removed: false },
-		toCurrency: { abbreviation: 'XYZ', name: 'Zed Bucks', removed: false },
-		...overrides,
-	};
-}
+export const transactionJson: Json = {
+	id: TRANSACTION_ID,
+	fromCurrencyId: OAT_ID,
+	toCurrencyId: TKT_ID,
+	amount: 250.0,
+	payout: 23.5,
+	status: 'Pending',
+	submittedAt: '2026-11-20T14:02:11Z',
+	handledAt: null,
+	fromCurrency: { abbreviation: 'OAT', name: 'Oats', removed: false },
+	toCurrency: { abbreviation: 'TKT', name: 'Tickets', removed: false },
+	userId: USER_ID,
+};
 
-/**
- * A transaction as the events of the feed carry it, without currency labels.
- */
-export function feedTransactionData(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-	return {
-		id: TRANSACTION_ID,
-		fromCurrencyId: ABC_ID,
-		toCurrencyId: XYZ_ID,
-		amount: '100.5',
-		payout: 50.25,
-		userId: USER_ID,
-		status: 'Pending',
-		submittedAt: '2024-01-31T12:30:00.123456Z',
-		handledAt: null,
-		...overrides,
-	};
-}
+export const undoneJson: Json = { ...transactionJson, action: 'GiveBack' };
 
-/**
- * An event as `POST /events/claim` sends it, on its first claim.
- */
-export function eventData(id: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
-	return {
-		id,
-		event: 'transaction.created',
-		attempt: 1,
-		test: false,
-		transaction: feedTransactionData({ id: `transaction-${id}` }),
-		...overrides,
-	};
-}
+export const oatJson: Json = {
+	id: OAT_ID,
+	abbreviation: 'OAT',
+	name: 'Oats',
+	reserve: 1250000.0,
+	active: true,
+	change24h: 0.0213,
+	valueHistory: [0.97, 0.99, 1.02, 1.01, 1.04],
+};
 
-/**
- * The body of `POST /events/claim`.
- */
-export function eventsBody(...ids: number[]): { events: Record<string, unknown>[] } {
-	return { events: ids.map((id) => eventData(id)) };
-}
+export const tktJson: Json = { ...oatJson, id: TKT_ID, abbreviation: 'TKT', name: 'Tickets' };
 
-/**
- * The IDs `from` to `to`, both included.
- */
-export function range(from: number, to: number): number[] {
-	return Array.from({ length: to - from + 1 }, (_, index) => from + index);
+export const eventTransactionJson: Json = {
+	id: TRANSACTION_ID,
+	userId: USER_ID,
+	fromCurrencyId: OAT_ID,
+	toCurrencyId: TKT_ID,
+	amount: 250.0,
+	payout: 23.5,
+	status: 'Pending',
+	submittedAt: '2026-11-20T14:02:11.507000Z',
+	handledAt: null,
+};
+
+export const eventJson: Json = {
+	id: 41,
+	attempt: 1,
+	event: 'transaction.created',
+	test: false,
+	transaction: eventTransactionJson,
+};
+
+export function without(json: Json, key: string): Json {
+	return Object.fromEntries(Object.entries(json).filter(([name]) => name !== key));
 }

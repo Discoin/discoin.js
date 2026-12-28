@@ -1,11 +1,10 @@
 {
   "name": "@discoin/discoin.js",
-  "version": "3.0.1",
-  "description": "Discoin API client for discord.js bots, written in TypeScript",
+  "version": "3.1.0",
+  "description": "Discoin client library for JavaScript and TypeScript bots",
   "keywords": [
     "discoin",
     "discord",
-    "discord.js",
     "economy",
     "currency",
     "bot"
@@ -33,7 +32,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
-    "src"
+    "src",
+    "examples"
   ],
   "sideEffects": false,
   "publishConfig": {
@@ -45,20 +45,24 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome ci",
+    "format": "biome check --write",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "check": "npm run typecheck && npm run test:coverage && npm run build",
+    "check": "npm run lint && npm run typecheck && npm run test:coverage && npm run build",
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@discordjs/collection": "^1.5.3"
+    "decimal.js": "^10.6.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.1.2",
-    "discord.js": "^14.28.1",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   }
 }

@@ -42,7 +42,7 @@ jobs:
       - name: Check and pack
         run: |
           npm ci
-          # Type-check, test with 100% coverage, and build
+          # Lint, type-check, test with 100% coverage, and build
           npm run check
           npm pack
 

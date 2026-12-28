@@ -1,171 +1,99 @@
-import { EventEmitter } from 'node:events';
-import { inspect } from 'node:util';
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
-import {
-	CurrencyManager,
-	DiscoinClient,
-	DiscoinEvents,
-	EventManager,
-	EventStatus,
-	EventType,
-	REST,
-	TransactionManager,
-	TransactionStatus,
-	TriggerKind,
-} from '../src/index.ts';
-import { emitError, emitWarning } from '../src/logging.ts';
-import { TOKEN, createClient } from './helpers/fake-api.ts';
+import * as discoin from '../src/index.ts';
+import { DiscoinClient, type DiscoinClientOptions } from '../src/index.ts';
+import { version } from '../src/version.ts';
+import { fakeLogger, TEST_TOKEN, TOKEN } from './helpers/bot.ts';
 
-describe('DiscoinClient', () => {
-	it('is an EventEmitter with its managers', () => {
-		const client = new DiscoinClient({ token: TOKEN });
+const TEST_TOKEN_WARNING = 'This client uses a Discoin test token. Its transactions are simulated and no coins move.';
 
-		expect(client).toBeInstanceOf(EventEmitter);
-		expect(client.rest).toBeInstanceOf(REST);
-		expect(client.transactions).toBeInstanceOf(TransactionManager);
-		expect(client.currencies).toBeInstanceOf(CurrencyManager);
-		expect(client.events).toBeInstanceOf(EventManager);
-		expect(client.transactions.client).toBe(client);
-		expect(client.currencies.client).toBe(client);
+function creationError(options: Partial<DiscoinClientOptions>): unknown {
+	try {
+		new DiscoinClient({ token: TOKEN, ...options });
+	} catch (error) {
+		return error;
+	}
+
+	return undefined;
+}
+
+describe('creating a client', () => {
+	it('23. warns once about a test token', () => {
+		const logger = fakeLogger();
+
+		new DiscoinClient({ token: TEST_TOKEN, logger });
+
+		expect(logger.warn.mock.calls).toEqual([[TEST_TOKEN_WARNING]]);
+		expect(logger.info).not.toHaveBeenCalled();
+		expect(logger.error).not.toHaveBeenCalled();
 	});
 
-	it('keeps the currency in upper case, or null', () => {
-		expect(new DiscoinClient({ token: TOKEN, currency: 'abc' }).currency).toBe('ABC');
-		expect(new DiscoinClient({ token: TOKEN }).currency).toBeNull();
+	it('23. logs nothing for another token', () => {
+		const logger = fakeLogger();
+
+		new DiscoinClient({ token: TOKEN, logger });
+
+		expect(logger.warn).not.toHaveBeenCalled();
+		expect(logger.info).not.toHaveBeenCalled();
+		expect(logger.error).not.toHaveBeenCalled();
 	});
 
-	it('passes the rest options on', () => {
-		const client = new DiscoinClient({ token: TOKEN, rest: { retries: 2, timeout: 500, api: 'http://localhost/api' } });
+	it('logs to the console by default', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-		expect(client.rest.options).toMatchObject({ retries: 2, timeout: 500, api: 'http://localhost/api' });
+		new DiscoinClient({ token: TEST_TOKEN });
+
+		expect(warn).toHaveBeenCalledExactlyOnceWith(TEST_TOKEN_WARNING);
 	});
 
-	it.each([[''], [undefined], [42]])('rejects the token %o', (token) => {
-		expect(() => new DiscoinClient({ token: token as string })).toThrow(new TypeError('token must be your Discoin API token'));
+	it.each(['', `${TOKEN}\n`, `${TOKEN} `, `${TOKEN}é`])('24. refuses the token %j without showing it', (token) => {
+		const error = creationError({ token });
+
+		expect(error).toBeInstanceOf(TypeError);
+		expect(String(error)).not.toContain(TOKEN);
 	});
 
-	it('rejects rest options out of range', () => {
-		expect(() => new DiscoinClient({ token: TOKEN, rest: { retries: -1 } })).toThrow(RangeError);
+	it('24. refuses a missing token', () => {
+		expect(creationError({ token: undefined as unknown as string })).toBeInstanceOf(TypeError);
 	});
 
-	it('never shows the token when it is logged', () => {
-		const client = new DiscoinClient({ token: TOKEN });
-
-		expect(inspect(client, { depth: 10, showHidden: true })).not.toContain(TOKEN);
-		expect(JSON.stringify(client.rest)).not.toContain(TOKEN);
+	it.each(['', 'discoin.dev/api', 'ftp://discoin.dev/api'])('refuses the base URL %j', (baseUrl) => {
+		expect(creationError({ baseUrl })).toBeInstanceOf(TypeError);
 	});
 
-	it('can be disposed with await using', async () => {
-		const { client } = createClient();
-		const destroy = vi.spyOn(client, 'destroy');
-
-		await client[Symbol.asyncDispose]();
-
-		expect(destroy).toHaveBeenCalledOnce();
-	});
-
-	it('does nothing on destroy() when the feed was never started', async () => {
-		const { client, api } = createClient();
-
-		await client.destroy();
-
-		expect(api.requests).toHaveLength(0);
-	});
-});
-
-describe('constants', () => {
-	it('match the strings of the API', () => {
-		expect(Object.values(TransactionStatus)).toEqual(['Pending', 'Completed', 'Cancelled', 'Refunded', 'Reversed']);
-		expect(Object.values(EventType)).toEqual([
-			'transaction.created',
-			'transaction.cancelled',
-			'transaction.reversed',
-			'transaction.sent.completed',
-			'transaction.sent.cancelled',
-			'transaction.sent.refunded',
-			'transaction.sent.reversed',
-		]);
-		expect(Object.values(TriggerKind)).toEqual(['admins', 'owner']);
-		expect(Object.values(EventStatus)).toEqual(['completed', 'refunded', 'handled', 'unhandled']);
-	});
-
-	it('name the client events after the API events', () => {
-		expect(DiscoinEvents).toEqual({
-			TransactionCreated: EventType.Created,
-			TransactionCancelled: EventType.Cancelled,
-			TransactionReversed: EventType.Reversed,
-			TransactionSentCompleted: EventType.SentCompleted,
-			TransactionSentCancelled: EventType.SentCancelled,
-			TransactionSentRefunded: EventType.SentRefunded,
-			TransactionSentReversed: EventType.SentReversed,
-			Event: 'event',
-			EventError: 'eventError',
-			Warn: 'warn',
-			Error: 'error',
-		});
+	it.each([
+		{ timeoutSeconds: 0 },
+		{ timeoutSeconds: -1 },
+		{ timeoutSeconds: Number.NaN },
+		{ timeoutSeconds: Number.POSITIVE_INFINITY },
+		{ timeoutSeconds: '30' as unknown as number },
+		{ maxRetries: -1 },
+		{ maxRetries: 1.5 },
+	])('refuses $timeoutSeconds seconds and $maxRetries retries', (options) => {
+		expect(creationError(options)).toBeInstanceOf(RangeError);
 	});
 });
 
-describe('warnings and errors of the client', () => {
-	it('emits a warning to its listeners only', () => {
-		const { client } = createClient();
-		const listener = vi.fn();
-		const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-		client.on('warn', listener);
+describe('the package', () => {
+	it('has the version of package.json', async () => {
+		const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
-		emitWarning(client, 'careful');
-
-		expect(listener).toHaveBeenCalledWith('careful');
-		expect(consoleWarn).not.toHaveBeenCalled();
+		expect(version).toBe(manifest.version);
 	});
 
-	it('writes a warning to console.warn without a listener', () => {
-		const { client } = createClient();
-		const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-		emitWarning(client, 'careful');
-
-		expect(consoleWarn).toHaveBeenCalledWith('[discoin.js] careful');
-	});
-
-	it('emits an error to its listeners only', () => {
-		const { client } = createClient();
-		const listener = vi.fn();
-		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-		const error = new Error('boom');
-		client.on('error', listener);
-
-		emitError(client, error, 'context');
-
-		expect(listener).toHaveBeenCalledWith(error);
-		expect(consoleError).not.toHaveBeenCalled();
-	});
-
-	it('writes an error to console.error without a listener, instead of throwing like an EventEmitter', () => {
-		const { client } = createClient();
-		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-		const error = new Error('boom');
-
-		expect(() => emitError(client, error, 'The event feed stopped.')).not.toThrow();
-		expect(consoleError).toHaveBeenCalledWith('[discoin.js] The event feed stopped.', error);
-	});
-
-	it('catches a listener that throws', () => {
-		const { client } = createClient();
-		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-		const thrown = new Error('listener bug');
-		client.on('warn', () => {
-			throw thrown;
-		});
-		client.on('error', () => {
-			throw thrown;
-		});
-
-		expect(() => emitWarning(client, 'careful')).not.toThrow();
-		expect(() => emitError(client, new Error('boom'), 'context')).not.toThrow();
-		expect(consoleError.mock.calls).toEqual([
-			['[discoin.js] A warn listener threw:', thrown],
-			['[discoin.js] An error listener threw:', thrown],
+	it('exports nothing else than the specification names', () => {
+		expect(Object.keys(discoin).sort()).toEqual([
+			'ApiError',
+			'Decimal',
+			'DiscoinClient',
+			'DiscoinError',
+			'EventName',
+			'InvalidDataError',
+			'NetworkError',
+			'OutcomeUnknownError',
+			'TransactionStatus',
+			'TriggerKind',
+			'UndoneAction',
 		]);
 	});
 });

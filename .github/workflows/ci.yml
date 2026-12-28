@@ -30,7 +30,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Type-check, test with 100% coverage, and build
+      - name: Lint, type-check, test with 100% coverage, and build
         if: matrix.node == 26
         run: npm run check
 

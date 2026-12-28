@@ -1,237 +1,181 @@
-import { vi } from 'vitest';
-import { DiscoinClient, type DiscoinClientOptions, type MakeRequest, type RESTOptions } from '../../src/index.ts';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { onTestFinished } from 'vitest';
+import { type WebSocket, WebSocketServer } from 'ws';
+import { type Json, oatJson, tktJson } from './fixtures.ts';
 
-export const API = 'https://discoin.test/api';
-export const TOKEN = 'secret-token';
+export const FEED_PATH = '/api/events/live';
 
-/**
- * A request the fake API received.
- */
 export interface RecordedRequest {
 	readonly method: string;
 	readonly url: string;
-	/** The path after the API base, without the query. */
-	readonly path: string;
-	readonly query: URLSearchParams;
-	readonly headers: Headers;
+	readonly headers: IncomingMessage['headers'];
 	readonly body: unknown;
-	/** `Date.now()` when it was received, which fake timers control. */
-	readonly at: number;
-	readonly signal: AbortSignal | null;
+}
+
+export type Answer = (response: ServerResponse) => void;
+
+export function json(status: number, body: unknown, headers: Readonly<Record<string, string>> = {}): Answer {
+	return (response) => {
+		response.writeHead(status, { 'Content-Type': 'application/json', ...headers }).end(JSON.stringify(body));
+	};
+}
+
+export function text(status: number, body: string): Answer {
+	return (response) => {
+		response.writeHead(status, { 'Content-Type': 'text/html' }).end(body);
+	};
+}
+
+export const noContent: Answer = (response) => {
+	response.writeHead(204, { 'Content-Type': 'application/json' }).end();
+};
+
+export const hangUp: Answer = (response) => {
+	response.destroy();
+};
+
+export const neverAnswer: Answer = () => {};
+
+export function breakOff(status: number): Answer {
+	return (response) => {
+		response.writeHead(status, { 'Content-Length': '1000' });
+		response.write('{"message": "cut', () => response.destroy());
+	};
 }
 
 /**
- * What a route answers: a response, an error to throw like `fetch` does, or a function that makes either.
+ * One connection of the live feed, from the side of the API.
  */
-export type Reply = Response | Error | ((request: RecordedRequest) => Response | Promise<Response>);
+export class FeedConnection {
+	readonly request: IncomingMessage;
+	readonly closeCode: Promise<number>;
+	readonly #socket: WebSocket;
 
-/**
- * The path of a route: the exact path, or a pattern the whole path must match, e.g. `/^\/events\/\d+\/result$/`.
- */
-export type RoutePath = string | RegExp;
+	constructor(socket: WebSocket, request: IncomingMessage) {
+		this.request = request;
+		this.#socket = socket;
+		this.closeCode = new Promise((resolve) => {
+			socket.on('close', resolve);
+		});
+	}
 
-interface Route {
-	readonly method: string;
-	readonly path: RoutePath;
-	readonly replies: Reply[];
-	readonly repeat: boolean;
+	send(...events: readonly unknown[]): void {
+		this.sendRaw(JSON.stringify({ events }));
+	}
+
+	sendRaw(data: string | Buffer): void {
+		this.#socket.send(data);
+	}
+
+	close(code: number, reason: string): void {
+		this.#socket.close(code, reason);
+	}
+
+	drop(): void {
+		this.#socket.terminate();
+	}
 }
 
 /**
- * A scripted Discoin API for `rest.makeRequest`. Each route answers its queued replies in order, then fails the test.
+ * A local HTTP and WebSocket server that answers like the API.
  */
 export class FakeApi {
 	readonly requests: RecordedRequest[] = [];
-	readonly #routes: Route[] = [];
+	readonly baseUrl: string;
+	readonly #answers = new Map<string, Answer[]>();
+	readonly #server = createServer((request, response) => this.#receive(request, response));
+	readonly #connections: FeedConnection[] = [];
+	#connected: () => void = () => {};
 
-	/**
-	 * Queue replies for `method path`, answered once each, in order.
-	 */
-	on(method: string, path: RoutePath, ...replies: Reply[]): this {
-		this.#routes.push({ method, path, replies, repeat: false });
-
-		return this;
+	private constructor() {
+		this.#server.listen(0, '127.0.0.1');
+		this.baseUrl = '';
 	}
 
-	/**
-	 * Answer every request to `method path` with `reply`.
-	 */
-	always(method: string, path: RoutePath, reply: Reply): this {
-		this.#routes.push({ method, path, replies: [reply], repeat: true });
+	static async start(): Promise<FakeApi> {
+		const api = new FakeApi();
+		await new Promise((resolve) => api.#server.once('listening', resolve));
+		const { port } = api.#server.address() as AddressInfo;
+		Object.assign(api, { baseUrl: `http://127.0.0.1:${port}/api` });
 
-		return this;
-	}
-
-	/**
-	 * The requests to `method path`.
-	 */
-	requestsTo(method: string, path: RoutePath): RecordedRequest[] {
-		return this.requests.filter((request) => request.method === method && pathMatches(path, request.path));
-	}
-
-	/**
-	 * The method and path of every request, e.g. `GET /currencies`.
-	 */
-	get calls(): string[] {
-		return this.requests.map((request) => `${request.method} ${request.path}`);
-	}
-
-	readonly makeRequest: MakeRequest = async (url, init) => {
-		const parsed = new URL(url);
-		const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : init.body;
-		const request: RecordedRequest = {
-			method: init.method ?? 'GET',
-			url,
-			path: parsed.pathname.slice(new URL(API).pathname.length),
-			query: parsed.searchParams,
-			headers: new Headers(init.headers),
-			body,
-			at: Date.now(),
-			signal: init.signal ?? null,
-		};
-		this.requests.push(request);
-
-		if (init.signal?.aborted) {
-			throw init.signal.reason;
-		}
-
-		const reply = this.#nextReply(request);
-		if (reply instanceof Error) {
-			throw reply;
-		}
-
-		return typeof reply === 'function' ? await reply(request) : reply;
-	};
-
-	#nextReply(request: RecordedRequest): Reply {
-		const route = this.#routes.find(
-			(candidate) =>
-				candidate.method === request.method && pathMatches(candidate.path, request.path) && candidate.replies.length > 0,
-		);
-		if (route === undefined) {
-			throw new Error(`The fake API got an unexpected request: ${request.method} ${request.url}`);
-		}
-
-		if (!route.repeat) {
-			return route.replies.shift()!;
-		}
-
-		// A body can be read once, so a repeated response is answered with a copy
-		const reply = route.replies[0]!;
-
-		return reply instanceof Response ? reply.clone() : reply;
-	}
-}
-
-function pathMatches(routePath: RoutePath, path: string): boolean {
-	return typeof routePath === 'string' ? routePath === path : routePath.test(path);
-}
-
-/**
- * A JSON response.
- */
-export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-	return new Response(JSON.stringify(body), {
-		status,
-		headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
-	});
-}
-
-/**
- * An empty response, as the API answers `PUT /transactions/:id/handled` and `POST /events/:id/result`.
- */
-export function empty(status = 204): Response {
-	return new Response(null, { status });
-}
-
-/**
- * An error response with a Discoin error body.
- */
-export function apiError(
-	status: number,
-	message: string | null = 'Something went wrong',
-	field: string | null = null,
-	headers: Record<string, string> = {},
-): Response {
-	return json({ status, message, field }, status, headers);
-}
-
-/**
- * The error `fetch` rejects with when the connection fails with a system error code, e.g. `ECONNREFUSED`.
- */
-export function fetchFailed(code: string): TypeError {
-	return new TypeError('fetch failed', { cause: Object.assign(new Error(`connect ${code} 203.0.113.1:443`), { code }) });
-}
-
-/**
- * A reply that never settles until the request is aborted.
- */
-export function hang(): Reply {
-	return (request) =>
-		new Promise<Response>((_resolve, reject) => {
-			request.signal?.addEventListener('abort', () => reject(request.signal?.reason), { once: true });
+		const feed = new WebSocketServer({ server: api.#server, path: FEED_PATH });
+		feed.on('connection', (socket, request) => {
+			api.#connections.push(new FeedConnection(socket, request));
+			api.#connected();
 		});
-}
 
-/**
- * A client on a fake API, with timers that fake timers control.
- */
-export function createClient(
-	options: Partial<Omit<DiscoinClientOptions, 'rest'>> & { readonly rest?: Partial<RESTOptions> } = {},
-): { client: DiscoinClient; api: FakeApi } {
-	const api = new FakeApi();
-	const client = new DiscoinClient({
-		token: TOKEN,
-		currency: 'ABC',
-		...options,
-		rest: { api: API, makeRequest: api.makeRequest, ...options.rest },
-	});
+		api.on('GET /currencies/OAT', json(200, oatJson));
+		api.on('GET /currencies/oat', json(200, oatJson));
+		api.on('GET /currencies/TKT', json(200, tktJson));
 
-	return { client, api };
-}
+		onTestFinished(() => {
+			for (const socket of feed.clients) socket.terminate();
+			api.#server.closeAllConnections();
+			api.stopListening();
+		});
 
-/**
- * Let every pending promise chain settle, with real `setImmediate` turns that fake timers do not touch.
- */
-export async function flush(turns = 10): Promise<void> {
-	for (let turn = 0; turn < turns; turn += 1) {
-		await new Promise<void>((resolve) => setImmediate(resolve));
+		return api;
+	}
+
+	/** Answers a route, given without its query. The last answer repeats. */
+	on(route: string, ...answers: readonly Answer[]): void {
+		this.#answers.set(route, [...answers]);
+	}
+
+	lists(pending: readonly Json[], undone: readonly Json[]): void {
+		this.on('GET /transactions/pending', json(200, pending));
+		this.on('GET /transactions/undone', json(200, undone));
+	}
+
+	/** The requests as `GET /path?query`. */
+	get routes(): string[] {
+		return this.requests.map(({ method, url }) => `${method} ${url.replace('/api', '')}`);
+	}
+
+	count(route: string): number {
+		return this.routes.filter((sent) => sent.split('?')[0] === route).length;
+	}
+
+	async nextConnection(): Promise<FeedConnection> {
+		for (;;) {
+			const connection = this.#connections.shift();
+			if (connection) return connection;
+
+			await new Promise<void>((resolve) => {
+				this.#connected = resolve;
+			});
+		}
+	}
+
+	stopListening(): void {
+		this.#server.close();
+	}
+
+	#receive(request: IncomingMessage, response: ServerResponse): void {
+		const { method = '', url = '', headers } = request;
+		const chunks: Buffer[] = [];
+		request.on('data', (chunk: Buffer) => chunks.push(chunk));
+		request.on('end', () => {
+			const body = Buffer.concat(chunks).toString();
+			this.requests.push({ method, url, headers, body: body === '' ? undefined : JSON.parse(body) });
+			this.#answer(`${method} ${url.replace('/api', '').split('?')[0]}`)(response);
+		});
+	}
+
+	#answer(route: string): Answer {
+		const answers = this.#answers.get(route) ?? [];
+		const answer = answers.length > 1 ? answers.shift() : answers[0];
+
+		return answer ?? json(404, { status: 404, message: `Nothing at ${route}.`, field: null });
 	}
 }
 
-/**
- * Fake `setTimeout` and `Date`, leaving `setImmediate` real for {@link flush}.
- */
-export function useFakeTimers(): void {
-	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-}
+export async function refusingUrl(): Promise<string> {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const { port } = server.address() as AddressInfo;
+	await new Promise((resolve) => server.close(resolve));
 
-/**
- * Advance fake time by `milliseconds`, letting promise chains settle between timers.
- */
-export async function advance(milliseconds: number): Promise<void> {
-	await vi.advanceTimersByTimeAsync(milliseconds);
-	await flush();
-}
-
-/**
- * Run fake timers one at a time until `predicate` holds.
- *
- * @throws {Error} If it does not hold after `maxTimers` timers, or no timer is left
- */
-export async function runUntil(predicate: () => boolean, maxTimers = 1000): Promise<void> {
-	for (let timer = 0; timer < maxTimers; timer += 1) {
-		await flush();
-		if (predicate()) {
-			return;
-		}
-
-		if (vi.getTimerCount() === 0) {
-			throw new Error('No timer is left and the condition does not hold');
-		}
-
-		await vi.advanceTimersToNextTimerAsync();
-	}
-
-	throw new Error(`The condition does not hold after ${maxTimers} timers`);
+	return `http://127.0.0.1:${port}/api`;
 }

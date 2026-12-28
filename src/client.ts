@@ -1,181 +1,326 @@
-import { EventEmitter } from 'node:events';
-import { EventFeed } from './feed.ts';
-import { emitWarning } from './logging.ts';
-import { CurrencyManager } from './managers/currencies.ts';
-import { EventManager } from './managers/events.ts';
-import { TransactionManager } from './managers/transactions.ts';
-import { REST, type RESTOptions } from './rest.ts';
-import type { TransactionEvent } from './structures/event.ts';
+import type { Decimal } from 'decimal.js';
+import { DiscoinApi } from './api.ts';
+import type { TransactionStatus } from './constants.ts';
+import { decodeTransaction, decodeUndoneTransaction } from './decode.ts';
+import { HttpClient } from './http.ts';
+import type { Logger } from './logger.ts';
+import type { Currency, EventTransaction, NewTransaction, Transaction, UndoneTransaction } from './models.ts';
+import { Runner } from './runner.ts';
+
+const DEFAULT_BASE_URL = 'https://discoin.dev/api';
+const DEFAULT_TIMEOUT_SECONDS = 30;
+const DEFAULT_MAX_RETRIES = 5;
+const LONGEST_TIMEOUT_SECONDS = 2_147_483;
+const TOKEN_PATTERN = /^[\x21-\x7E]+$/;
+const TEST_TOKEN_PREFIX = 'dsc_test_';
+const TEST_TOKEN_WARNING = 'This client uses a Discoin test token. Its transactions are simulated and no coins move.';
 
 /**
  * Options of a {@link DiscoinClient}.
  */
 export interface DiscoinClientOptions {
-	/** Your API token for Discoin, from the bot owner page on Discoin. */
+	/** The bot's API token or test token. */
 	readonly token: string;
+	/** Default is `https://discoin.dev/api`. */
+	readonly baseUrl?: string | undefined;
+	/** Limit for one attempt, from connecting to the last byte of the answer. Above 0. Default is 30. */
+	readonly timeoutSeconds?: number | undefined;
+	/** How many times a failed request is sent again. 0 turns retries off. Default is 5. */
+	readonly maxRetries?: number | undefined;
 	/**
-	 * Your 3 letter currency code, in any case. It is the default `from` of `transactions.create()` and
-	 * `transactions.quote()`. Leave it out if your bot runs several currencies.
+	 * Whether this client handles the transactions of the bot. Turn it off when something else handles them, and this
+	 * client only creates transactions. Default is true.
 	 */
+	readonly liveFeed?: boolean | undefined;
+	/** Where the library logs. Default is `console`. */
+	readonly logger?: Logger | undefined;
+}
+
+/**
+ * Options that every method takes.
+ */
+export interface RequestOptions {
+	/** Cancels the call, also while it waits to send a request again. The call then rejects with the signal's reason. */
+	readonly signal?: AbortSignal | undefined;
+}
+
+/**
+ * Options of {@link DiscoinClient.listPendingTransactions}.
+ */
+export interface ListPendingTransactionsOptions extends RequestOptions {
+	/** Abbreviation of a currency of the bot, in any case: only the transactions into that currency. */
 	readonly currency?: string | undefined;
-	/** Options of the requests, like `rest` of the discord.js `ClientOptions`. */
-	readonly rest?: Partial<RESTOptions> | undefined;
 }
 
 /**
- * The events a {@link DiscoinClient} emits, with the arguments of their listeners. See {@link DiscoinEvents}.
+ * Options of {@link DiscoinClient.listUndoneTransactions}.
  */
-export interface DiscoinClientEvents {
-	/** A transaction was sent to your currency, also by the Test button of the bot owner page, see {@link TransactionEvent.test}. */
-	'transaction.created': [event: TransactionEvent];
-	/** A `Pending` transaction to your currency was cancelled. */
-	'transaction.cancelled': [event: TransactionEvent];
-	/** A `Completed` transaction to your currency was reversed. */
-	'transaction.reversed': [event: TransactionEvent];
-	/** The receiving bot paid the user of a transaction from your currency and marked it `Completed`. */
-	'transaction.sent.completed': [event: TransactionEvent];
-	/** A `Pending` transaction from your currency was cancelled. Give the amount back to the user. */
-	'transaction.sent.cancelled': [event: TransactionEvent];
-	/** The receiving bot refunded a transaction from your currency. Give the amount back to the user. */
-	'transaction.sent.refunded': [event: TransactionEvent];
-	/** A `Completed` transaction from your currency was reversed. Give the amount back to the user. */
-	'transaction.sent.reversed': [event: TransactionEvent];
-	/** An event the API adds later, emitted under its API name. */
-	[event: `transaction.${string}`]: [event: TransactionEvent];
-	/** The events of the feed that have no listener under their own name. */
-	event: [event: TransactionEvent];
-	/**
-	 * An error of the event feed that did not stop it, like `on_error` of discoin.py. `event` is the event the error is
-	 * about, `null` if the event could not be parsed. The feed awaits each listener. Without a listener, the error is
-	 * emitted as `error`. See {@link DiscoinClient.start}.
-	 */
-	eventError: [error: Error, event: TransactionEvent | null];
-	/** A request or a mark is retried, or the feed stopped because the bot has a webhook URL. */
-	warn: [message: string];
-	/** The error that stopped the event feed, an `eventError` without a listener, or an error an `eventError` listener threw. */
-	error: [error: Error];
+export interface ListUndoneTransactionsOptions extends RequestOptions {
+	/** Abbreviation of a currency, in any case: only the entries where that currency is the bot's side. */
+	readonly currency?: string | undefined;
+	/** The most entries to list, 1 to 100. The API uses 50 without one. */
+	readonly limit?: number | undefined;
+}
+
+function checkToken(token: string): void {
+	if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) {
+		throw new TypeError('The token must be a string of visible ASCII characters, without spaces or line breaks');
+	}
+}
+
+function checkBaseUrl(baseUrl: string): void {
+	const protocol = URL.parse(baseUrl)?.protocol;
+
+	if (protocol !== 'http:' && protocol !== 'https:') {
+		throw new TypeError('The baseUrl must be an http or https URL');
+	}
+}
+
+function checkTimeoutSeconds(timeoutSeconds: number): void {
+	const isInRange = timeoutSeconds > 0 && timeoutSeconds <= LONGEST_TIMEOUT_SECONDS;
+
+	if (typeof timeoutSeconds !== 'number' || !isInRange) {
+		throw new RangeError(`timeoutSeconds must be a number above 0 and at most ${LONGEST_TIMEOUT_SECONDS}`);
+	}
+}
+
+function checkMaxRetries(maxRetries: number): void {
+	if (!Number.isInteger(maxRetries) || maxRetries < 0) {
+		throw new RangeError('maxRetries must be an integer of 0 or more');
+	}
 }
 
 /**
- * The client of the Discoin API. Its managers send the requests, and its event feed emits the events of your bot:
+ * A client of Discoin for one bot.
  *
- * ```ts
- * const discoin = new DiscoinClient({ token: process.env.DISCOIN_TOKEN!, currency: 'ABC' });
+ * To handle the transactions of the bot, extend this class, override {@link onTransactionReceived} and
+ * {@link onTransactionUndone}, and call {@link run}. Everything else works without overriding anything.
  *
- * discoin.on(DiscoinEvents.TransactionCreated, async (event) => {
- * 	// Pay `event.transaction.payout` to the user here
- * 	return EventStatus.Completed;
- * });
- * discoin.start();
- * ```
- *
- * Every request is retried on a 5**, a 429, a timeout or a network error, with a wait that starts at 1 second and doubles
- * up to 128 seconds. A 429 with a `Retry-After` header waits the seconds the header names instead. Other 4** are thrown at
- * once. `transactions.create()` is the exception: it only retries when the connection to the API could not be made, so
- * it never creates a transaction twice. See {@link RESTOptions.retries}.
- *
- * Unlike a plain `EventEmitter`, the event feed awaits the promise an async listener returns, and uses the
- * {@link EventStatus} it resolves to. See {@link DiscoinClient.start}.
+ * Bad arguments throw a `TypeError` or `RangeError`. Every other error extends {@link DiscoinError}.
  */
-export class DiscoinClient extends EventEmitter<DiscoinClientEvents> implements AsyncDisposable {
-	/** Your 3 letter currency code, in upper case. `null` if the client was created without one. */
-	readonly currency: string | null;
-	/** Sends the requests of this client. */
-	readonly rest: REST;
-	/** The transaction routes. */
-	readonly transactions: TransactionManager;
-	/** The currency routes. */
-	readonly currencies: CurrencyManager;
-	/** The event feed. */
-	readonly events: EventManager;
-	readonly #feed: EventFeed;
+export class DiscoinClient {
+	readonly #api: DiscoinApi;
+	readonly #baseUrl: string;
+	readonly #token: string;
+	readonly #timeoutSeconds: number;
+	readonly #liveFeed: boolean;
+	readonly #logger: Logger;
 
 	/**
-	 * @throws {TypeError} If `token` is not a non-empty string
-	 * @throws {RangeError} If `rest.timeout` or `rest.retries` is out of range
+	 * @throws {TypeError} If the token or the base URL is not valid
+	 * @throws {RangeError} If a number is out of range
 	 */
-	constructor(options: DiscoinClientOptions) {
-		super();
+	constructor({
+		token,
+		baseUrl = DEFAULT_BASE_URL,
+		timeoutSeconds = DEFAULT_TIMEOUT_SECONDS,
+		maxRetries = DEFAULT_MAX_RETRIES,
+		liveFeed = true,
+		logger = console,
+	}: DiscoinClientOptions) {
+		checkToken(token);
+		checkBaseUrl(baseUrl);
+		checkTimeoutSeconds(timeoutSeconds);
+		checkMaxRetries(maxRetries);
 
-		if (typeof options.token !== 'string' || options.token === '') {
-			throw new TypeError('token must be your Discoin API token');
+		this.#baseUrl = baseUrl.replace(/\/$/, '');
+		this.#token = token;
+		this.#timeoutSeconds = timeoutSeconds;
+		this.#liveFeed = liveFeed;
+		this.#logger = logger;
+		this.#api = new DiscoinApi(new HttpClient({ baseUrl: this.#baseUrl, token, timeoutSeconds, maxRetries, logger }));
+
+		if (this.#hasTestToken()) logger.warn(TEST_TOKEN_WARNING);
+	}
+
+	/**
+	 * List the active currencies.
+	 */
+	async listCurrencies({ signal }: RequestOptions = {}): Promise<Currency[]> {
+		return await this.#api.listCurrencies(signal);
+	}
+
+	/**
+	 * Get one currency.
+	 *
+	 * An {@link ApiError} with status 404 means that no active currency has that abbreviation.
+	 *
+	 * @param abbreviation - In any case, like `OAT` or `oat`
+	 * @throws {TypeError} If the abbreviation is empty, `.` or `..`
+	 */
+	async getCurrency(abbreviation: string, { signal }: RequestOptions = {}): Promise<Currency> {
+		return await this.#api.getCurrency(abbreviation, signal);
+	}
+
+	/**
+	 * Get what a conversion would pay right now. The rate moves with every trade, so the real payout can differ.
+	 *
+	 * An {@link ApiError} with status 404 means that no active currency has one of the abbreviations.
+	 *
+	 * @param fromCurrency - Abbreviation of the currency the coins come from, in any case
+	 * @param toCurrency - Abbreviation of the currency the coins go to, in any case
+	 * @param amount - Coins to convert, in the "from" currency
+	 * @throws {TypeError} If an abbreviation is empty, `.` or `..`, or if the amount is not a `Decimal`
+	 */
+	async getQuote(
+		fromCurrency: string,
+		toCurrency: string,
+		amount: Decimal,
+		{ signal }: RequestOptions = {},
+	): Promise<Decimal> {
+		return await this.#api.getQuote({ fromCurrency, toCurrency, amount }, signal);
+	}
+
+	/**
+	 * Convert coins of a user into another currency. Take the coins from the user first.
+	 *
+	 * `fromCurrency` must be one of the bot's own currencies. `amount` is above 0, at most 1,000,000,000, with at most 2
+	 * decimals. An {@link ApiError} with status 404 means that no active currency has one of the abbreviations.
+	 *
+	 * After an {@link OutcomeUnknownError} the transaction may exist: keep the coins and don't send it again. After any
+	 * other error nothing was created: give the coins back.
+	 *
+	 * Don't cancel it. A call that is cancelled after it was sent may still have created the transaction, so treat it like
+	 * an {@link OutcomeUnknownError}.
+	 *
+	 * @throws {TypeError} If an abbreviation is empty, `.` or `..`, or if the amount is not a `Decimal`
+	 */
+	async createTransaction(newTransaction: NewTransaction, { signal }: RequestOptions = {}): Promise<Transaction> {
+		return await this.#api.createTransaction(newTransaction, signal);
+	}
+
+	/**
+	 * List all transactions into the bot's currencies that wait for it, oldest first.
+	 *
+	 * {@link run} uses this by itself. It is public for bots that need something else. An {@link ApiError} with status 404
+	 * means that no active currency has the abbreviation.
+	 *
+	 * @throws {TypeError} If `currency` is empty, `.` or `..`
+	 */
+	async listPendingTransactions({ currency, signal }: ListPendingTransactionsOptions = {}): Promise<Transaction[]> {
+		return (await this.#api.listPendingItems(currency, signal)).map(decodeTransaction);
+	}
+
+	/**
+	 * Tell Discoin that the bot paid the user. Only for a Pending transaction into one of the bot's currencies. An
+	 * {@link ApiError} with status 400 means that it is no longer Pending.
+	 *
+	 * {@link run} uses this by itself. It is public for bots that need something else.
+	 */
+	async completeTransaction(id: string, { signal }: RequestOptions = {}): Promise<Transaction> {
+		return await this.#api.completeTransaction(id, signal);
+	}
+
+	/**
+	 * Tell Discoin that the bot turns a transaction down. Only for a Pending transaction into one of the bot's currencies.
+	 * An {@link ApiError} with status 400 means that it is no longer Pending.
+	 *
+	 * {@link run} uses this by itself. It is public for bots that need something else.
+	 */
+	async refundTransaction(id: string, { signal }: RequestOptions = {}): Promise<Transaction> {
+		return await this.#api.refundTransaction(id, signal);
+	}
+
+	/**
+	 * List the Refunded, Cancelled and Reversed transactions on both sides that the bot still has to deal with, oldest
+	 * undone first. Give coins back and take them back from this list, not from events, and only as `action` says.
+	 *
+	 * An entry stays on the list until {@link markTransactionHandled} marks it, so there are no pages. Transactions of an
+	 * inactive or removed currency only show without `currency`.
+	 *
+	 * {@link run} uses this by itself. It is public for bots that need something else. An {@link ApiError} with status 404
+	 * means that no active currency has the abbreviation.
+	 *
+	 * @throws {TypeError} If `currency` is empty, `.` or `..`
+	 */
+	async listUndoneTransactions({
+		currency,
+		limit,
+		signal,
+	}: ListUndoneTransactionsOptions = {}): Promise<UndoneTransaction[]> {
+		return (await this.#api.listUndoneItems({ currency, limit }, signal)).map(decodeUndoneTransaction);
+	}
+
+	/**
+	 * Mark one entry of the undone list as handled. Safe to repeat. An {@link ApiError} with status 400 means that the bot
+	 * doesn't have that action.
+	 *
+	 * {@link run} uses this by itself. It is public for bots that need something else.
+	 *
+	 * @param action - The `action` of the entry
+	 */
+	async markTransactionHandled(id: string, action: string, { signal }: RequestOptions = {}): Promise<void> {
+		await this.#api.markTransactionHandled(id, action, signal);
+	}
+
+	/**
+	 * Handle the transactions of the bot until `signal` stops it. Call it once per bot, in one place, and don't await it
+	 * where the bot has other things to do.
+	 *
+	 * It listens to the live feed, catches up after the bot was offline, tries again what failed and tells Discoin what
+	 * the bot did. A stop lets the current transaction finish, and then rejects with the reason of the signal.
+	 *
+	 * It returns at once when the `liveFeed` option is off, and when the live feed is closed for this bot because its
+	 * owner has the events sent to a URL.
+	 *
+	 * @throws {TypeError} If {@link onTransactionReceived} or {@link onTransactionUndone} isn't overridden
+	 * @throws {ApiError} If the API refuses the token, or answers a list with a 3xx or 4xx other than 429
+	 */
+	async run({ signal }: RequestOptions = {}): Promise<void> {
+		if (!this.#liveFeed) return;
+
+		this.#checkOverrides();
+
+		await new Runner({
+			api: this.#api,
+			handler: this,
+			logger: this.#logger,
+			feed: { baseUrl: this.#baseUrl, token: this.#token, timeoutSeconds: this.#timeoutSeconds, signal },
+			getsEvents: !this.#hasTestToken(),
+		}).run();
+	}
+
+	/**
+	 * Override this: a user converted into one of the bot's currencies. Give them `payout`.
+	 *
+	 * The same transaction can come more than once, so save its ID together with the coins and check it first. When this
+	 * throws, or returns anything else, the transaction comes again after about a minute.
+	 *
+	 * @returns `TransactionStatus.Completed` when the user was paid, or `TransactionStatus.Refunded` to turn it down
+	 */
+	async onTransactionReceived(
+		_transaction: Transaction,
+	): Promise<typeof TransactionStatus.Completed | typeof TransactionStatus.Refunded> {
+		throw new TypeError('Override onTransactionReceived to handle transactions');
+	}
+
+	/**
+	 * Override this: a transaction on either side was Refunded, Cancelled or Reversed. Give coins back or take them back,
+	 * as `action` says. It is called once for each action.
+	 *
+	 * Throw only when trying again can help: the transaction then comes again after about a minute. The API lists the
+	 * oldest 100 and has no pages, so a transaction that always throws stays at the front. If the bot can never deal with
+	 * one, log it and return.
+	 */
+	async onTransactionUndone(_transaction: UndoneTransaction): Promise<void> {
+		throw new TypeError('Override onTransactionUndone to handle transactions');
+	}
+
+	/**
+	 * Override this if you like: the other bot paid the user of a transaction this bot sent. Move no coins here. It is
+	 * good for a message to the user. When it throws, it is called again after about a minute.
+	 */
+	async onTransactionPaid(_transaction: EventTransaction): Promise<void> {}
+
+	#hasTestToken(): boolean {
+		return this.#token.startsWith(TEST_TOKEN_PREFIX);
+	}
+
+	#checkOverrides(): void {
+		for (const name of ['onTransactionReceived', 'onTransactionUndone'] as const) {
+			if (this[name] === DiscoinClient.prototype[name]) {
+				throw new TypeError(`Override ${name} before calling run`);
+			}
 		}
-
-		this.currency = options.currency == null ? null : options.currency.toUpperCase();
-		this.rest = new REST(options.token, options.rest, (message) => emitWarning(this, message));
-		this.#feed = new EventFeed(this, this.rest);
-		this.transactions = new TransactionManager(this, this.rest);
-		this.currencies = new CurrencyManager(this, this.rest);
-		this.events = new EventManager(this, this.rest, this.#feed);
-	}
-
-	/**
-	 * Start the event feed. It returns at once, and the feed runs in the background. Calling it while the feed is running
-	 * does nothing. After a stop it starts the feed again and clears `events.error`. A client that is never started
-	 * makes no events request.
-	 *
-	 * The feed claims the bot's due events about every 2 seconds, and at once after a full batch of 100. It handles one
-	 * event at a time, in ascending ID order: it awaits the listener, marks the transaction if the listener asked for it,
-	 * then reports the event to the API as handled or unhandled. It claims the next batch after every event of the batch
-	 * was reported.
-	 *
-	 * The listener of an event is the one under its API name, e.g. `transaction.created`. An event that has none goes to
-	 * the `event` listener, and an event that has neither is reported handled. An event whose name the client uses for
-	 * something else, like `error`, has no listener under its own name and goes to the `event` listener. A listener gets
-	 * the {@link TransactionEvent} and returns an {@link EventStatus}, or a promise of one. Since one listener decides
-	 * what becomes of the event, a name with more than one listener is an error, which goes to `eventError`.
-	 *
-	 * `EventStatus.Completed` makes the feed mark the transaction of the event `Completed` and report the event handled.
-	 * `EventStatus.Refunded` does the same with `Refunded`. The feed sends that mark itself, under the rules below, and
-	 * does not call `transactions.markCompleted()` or `transactions.markRefunded()`. Only the receiving bot can mark a
-	 * transaction, so a `transaction.sent.*` listener that returns either of them is an error, which goes to `eventError`.
-	 * `EventStatus.Handled` reports the
-	 * event handled and marks nothing. `EventStatus.Unhandled` reports it unhandled, and the API sends it again after a
-	 * wait. The feed does not check the transaction before it calls a listener. When `attempt` of the event is above 1,
-	 * an earlier try may already have run the listener and marked the transaction.
-	 *
-	 * The feed sends a mark up to 3 times, 1 second apart, on a 5**, a timeout or a network error, without the retries
-	 * of `rest.retries`. A 400 on the mark means the transaction is no longer `Pending`, and a 404 that it does not exist,
-	 * which includes the transaction of a test event that expired. For both, `eventError` gets the {@link BadRequest} and
-	 * the event is reported handled. A 429 on the mark that has a `Retry-After` header in whole seconds is waited out for
-	 * those seconds, then the mark is sent again, as one of its 3 tries. A 429 without one is not retried. Any other mark
-	 * that fails goes to `eventError`, and the event is reported unhandled.
-	 *
-	 * `eventError` also gets the error when a listener throws or returns anything that is not an {@link EventStatus},
-	 * `undefined` included, and when an event cannot be parsed. Those events are reported unhandled. A report the API
-	 * answers with a 4** other than a 429 goes to `eventError` too. The feed keeps running after each of them.
-	 *
-	 * The claim and the report are retried like every other request of the client. The feed stops when one of them still
-	 * fails after `rest.retries` retries, and when the claim is answered with a 4** other than a 429. A claim answered
-	 * with a body that has no `events`, or with an event that has no integer `id`, stops it too, since such an event
-	 * cannot be reported. The feed emits the error once as `error` and keeps it in `events.error`. An event that has an
-	 * `id` and cannot be parsed otherwise, for example for an `attempt` that is not an integer or a `test` that is not a
-	 * boolean, does not stop the feed: `eventError` gets the error with `null` as the event, and the event is reported
-	 * unhandled.
-	 *
-	 * If the bot has a webhook URL, the API returns a 409 on the events routes. On a 409 for the claim the feed emits one
-	 * `warn` and stops. It does not throw and does not retry, and `events.error` holds the 409.
-	 */
-	start(): void {
-		this.#feed.start();
-	}
-
-	/**
-	 * Stop the event feed, if it was started. A listener that is running cannot be cancelled, but the feed no longer
-	 * waits for it, and its event is neither marked nor reported. The API sends it again once its lease and wait are
-	 * over. Requests made outside the feed are not cancelled.
-	 *
-	 * Called from inside a listener, it does not wait for that listener. The feed stops without another request, and
-	 * nothing is emitted or put in `events.error`.
-	 */
-	async destroy(): Promise<void> {
-		await this.#feed.stop();
-	}
-
-	/**
-	 * Calls {@link destroy}, for `await using discoin = new DiscoinClient(...)`.
-	 */
-	async [Symbol.asyncDispose](): Promise<void> {
-		await this.destroy();
 	}
 }

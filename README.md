@@ -122,6 +122,7 @@ async function convert(userId, amount, from, to) {
 - Never work out the side of your bot from an abbreviation. When a currency is removed, another bot can take its abbreviation. `action` is always right.
 - Turn mentions off when you send texts from Discoin to Discord. The name of a currency and the message of an `ApiError` can contain `@everyone`.
 - Keep this class apart from the class of your Discord bot.
+- To show a user what became of a conversion, read it with `getTransaction(id)`. It also returns the transactions of other users, so compare `userId` with the user who asks first. Move no coins because of its answer.
 - After an `OutcomeUnknownError`, the user can look for the transaction under My transactions on the Discoin website.
 - To stop `run`, pass it a signal: `bot.run({ signal })`. The current transaction still finishes, and `run` rejects with the reason of the signal. Every other method takes a `signal` too.
 - If something else handles the transactions of the bot, create the client with `liveFeed: false`. `run` then returns at once.
@@ -179,7 +180,7 @@ To test incoming transactions, press Test on the Bot owner page. That sends a te
 ## Contributing
 
 Pull requests and issues are always welcome!
-Please read our [Code of Conduct](CODE-OF-CONDUCT.md) if you are interested in helping to improve the library. It follows the [Discoin client library specification](docs/client-library.md), and the tests carry the numbers of its section 11.
+Please read our [Code of Conduct](CODE-OF-CONDUCT.md) if you are interested in helping to improve the library. The numbers in the test names are those of section 11 of the Discoin client library specification.
 
 ```sh
 nvm use         # Node.js 26

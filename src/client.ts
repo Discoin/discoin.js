@@ -190,6 +190,23 @@ export class DiscoinClient {
 	}
 
 	/**
+	 * Get one transaction the bot sent or received, in any status. Good for showing a user what became of theirs.
+	 *
+	 * It also returns the transactions of other users, so compare `userId` with the user who asks before showing it.
+	 *
+	 * Don't move coins because of its answer: that happens in {@link onTransactionReceived} and
+	 * {@link onTransactionUndone}. With a test token, only the bot's own test transactions exist.
+	 *
+	 * An {@link ApiError} with status 403 means that the transaction belongs to other bots, and one with status 404 that
+	 * it doesn't exist.
+	 *
+	 * @throws {TypeError} If the ID is empty, `.` or `..`
+	 */
+	async getTransaction(id: string, { signal }: RequestOptions = {}): Promise<Transaction> {
+		return await this.#api.getTransaction(id, signal);
+	}
+
+	/**
 	 * List all transactions into the bot's currencies that wait for it, oldest first.
 	 *
 	 * {@link run} uses this by itself. It is public for bots that need something else. An {@link ApiError} with status 404

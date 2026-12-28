@@ -4,7 +4,11 @@ import { fakeLogger, TOKEN } from './helpers/bot.ts';
 import { FakeApi, json, noContent } from './helpers/fake-api.ts';
 import { OAT_ID, oatJson, TKT_ID, TRANSACTION_ID, transactionJson, USER_ID, undoneJson } from './helpers/fixtures.ts';
 
-const PLAIN_TRANSACTION = expect.objectContaining({ id: TRANSACTION_ID, payout: new Decimal('23.5') });
+const PLAIN_TRANSACTION = expect.objectContaining({
+	id: TRANSACTION_ID,
+	userId: USER_ID,
+	payout: new Decimal('23.5'),
+});
 const NEW_TRANSACTION = { userId: USER_ID, fromCurrency: 'OAT', toCurrency: 'TKT', amount: new Decimal('12.5') };
 
 async function setUp() {
@@ -55,6 +59,13 @@ const METHODS: readonly MethodCase[] = [
 		call: (client) => client.createTransaction(NEW_TRANSACTION),
 		sends: 'POST /transactions',
 		body: { userId: USER_ID, fromCurrencyId: OAT_ID, toCurrencyId: TKT_ID, amount: '12.5' },
+		returns: PLAIN_TRANSACTION,
+	},
+	{
+		name: 'getTransaction',
+		answer: json(200, transactionJson),
+		call: (client) => client.getTransaction(TRANSACTION_ID),
+		sends: `GET /transactions/${TRANSACTION_ID}`,
 		returns: PLAIN_TRANSACTION,
 	},
 	{

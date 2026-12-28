@@ -93,6 +93,12 @@ export class DiscoinApi {
 		}
 	}
 
+	async getTransaction(id: string, signal: Signal): Promise<Transaction> {
+		const path = `/transactions/${pathSegment(id)}`;
+
+		return decodeTransaction(parseJson(await this.#http.send({ method: 'GET', path, authenticated: true, signal })));
+	}
+
 	async listPendingItems(currency: string | undefined, signal: Signal): Promise<readonly unknown[]> {
 		const currencyId = await this.#findCurrencyId(currency, signal);
 
